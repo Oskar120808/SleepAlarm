@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a finished test showed, in plain words.
+/// What a finished test or night showed, in plain words.
 public struct NightReport: Equatable, Sendable {
     public enum Verdict: String, Equatable, Sendable {
         case passed
@@ -34,6 +34,7 @@ public struct NightReport: Equatable, Sendable {
         checks = [
             Self.recordingCheck(record, stats, clock),
             Self.replacingCheck(record, clock),
+            Self.movingCheck(record, clock),
             Self.alarmCheck(record, clock),
             Self.backupCheck(record, clock),
             Self.restartCheck(record, clock),
@@ -57,7 +58,7 @@ extension NightReport {
             return Check(title, .failed, "No heart rate arrived.")
         }
         let gap = stats.longestGap
-        let limit = record.plan.kind == .night ? Tuning.longestGoodGapAtNight : Tuning.longestGoodGap
+        let limit = record.plan.kind.isWholeNight ? Tuning.longestGoodGapAtNight : Tuning.longestGoodGap
         guard gap.duration <= limit else {
             return Check(
                 title, .failed,
@@ -97,6 +98,20 @@ extension NightReport {
         return Check(title, .failed, "SleepAlarm wasn't running at \(clock(replacement.at)).")
     }
 
+    /// In a real night, the alarm belongs a fixed time after you fell asleep.
+    private static func movingCheck(_ record: NightRecord, _ clock: (Date) -> String) -> Check? {
+        guard record.plan.sleepLength != nil, let alarm = record.alarm else { return nil }
+
+        let title = "Alarm moved"
+        let right = record.rightTime(at: record.plan.latest)
+        guard alarm.time != right else {
+            guard let replaced = record.replaced, right != record.plan.latest else { return nil }
+            return Check(title, .passed, "Moved to \(clock(right)) at \(clock(replaced.time)).")
+        }
+        let error = record.replaceFailures.last.map { " Last error: \($0.text)" } ?? ""
+        return Check(title, .failed, "It belonged at \(clock(right)), but it was set for \(clock(alarm.time)).\(error)")
+    }
+
     private static func alarmCheck(_ record: NightRecord, _ clock: (Date) -> String) -> Check? {
         guard record.plan.setsAlarm else { return nil }
 
@@ -119,6 +134,14 @@ extension NightReport {
     }
 
     private static func backupCheck(_ record: NightRecord, _ clock: (Date) -> String) -> Check? {
+        if let backup = record.backup, backup.reason == .ignored {
+            return Check(
+                "Backup sound joined in", .passed,
+                "At \(clock(backup.started.time)), because the alarm had been ringing for \(text(Tuning.joinInAfter)) without being stopped. "
+                    + "If you didn't hear the alarm before that, it was silent or too quiet."
+            )
+        }
+
         let title = "Backup sound started"
         guard let backup = record.backup else {
             // It's only missing if there was no alarm.

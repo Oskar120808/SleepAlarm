@@ -39,6 +39,13 @@ public enum NightEvent: String, CaseIterable, Sendable {
     case alarmProblem = "alarm_problem"
     case alarmRinging = "alarm_ringing"
     case alarmStopped = "alarm_stopped"
+    /// The heart rate while awake is known.
+    case baseline
+    case fellAsleep = "fell_asleep"
+    /// It only looked like falling asleep.
+    case falseStart = "false_start"
+    /// Entered by hand: when you fell asleep according to Google Health.
+    case googleSleepStart = "google_sleep_start"
     case backupStarted = "backup_started"
     case backupStopped = "backup_stopped"
     case soundProblem = "sound_problem"

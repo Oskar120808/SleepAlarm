@@ -97,7 +97,7 @@ struct TestView: View {
         case .backup: return .backup(start: start)
         case .locked: return .locked(start: start)
         case .restart: return .restart(start: start)
-        case .night:
+        case .night, .sleep:
             return .night(start: start, latest: Calendar.current.next(hour: hour, minute: minute, after: start))
         }
     }

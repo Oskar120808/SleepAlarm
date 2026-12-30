@@ -17,10 +17,13 @@ struct Simulation {
     var iOSAnswersAfter: TimeInterval? = 0
     var iOSAnswersWithAnError = false
     var appIsRunning = true
+    /// The heart rate this many seconds after the start. 0 means that the band isn't on a wrist,
+    /// and `nil` that nothing arrives.
+    var heartRate: (Int) -> Int? = { _ in nil }
 
     // What happened
     private(set) var record: NightRecord
-    private(set) var now = Simulation.start
+    private(set) var now: Date
     private(set) var actions: [(time: Date, action: NightAction)] = []
     /// The alarms iOS has stored, and when they should ring.
     private(set) var alarms: [UUID: Date] = [:]
@@ -31,9 +34,15 @@ struct Simulation {
 
     private var watch = AlarmWatch()
     private var openQuestion: (alarm: NightRecord.Alarm, askedAt: Date)?
+    private var detector: SleepDetector?
+    private var recording: [HeartRateReading] = []
+    private let usualBaseline: Double?
 
-    init(_ plan: NightPlan) {
+    init(_ plan: NightPlan, usualBaseline: Double? = nil) {
+        now = plan.start
+        self.usualBaseline = usualBaseline
         record = NightRecord(plan: plan, fileName: "test.csv")
+        startDetector()
         if plan.setsAlarm {
             record.alarmWasSet(newAlarm(at: plan.latest))
         }
@@ -46,6 +55,11 @@ struct Simulation {
             now += 1
             ringAlarms()
             if appIsRunning {
+                if let bpm = heartRate(Int(now.timeIntervalSince(record.plan.start).rounded())) {
+                    let reading = HeartRateReading(time: now, bpm: bpm)
+                    recording.append(reading)
+                    detector?.add(reading)
+                }
                 step()
                 checkThatAnAlarmIsSet()
             }
@@ -68,6 +82,7 @@ struct Simulation {
         appIsRunning = true
         watch = AlarmWatch()
         openQuestion = nil
+        startDetector()
         record.appRelaunched(at: Moment(time: now, phone: phone))
         if byHand {
             phone = .open
@@ -127,7 +142,16 @@ struct Simulation {
 
     // MARK: The app
 
+    private mutating func startDetector() {
+        guard record.plan.sleepLength != nil else { return }
+        detector = SleepDetector(start: record.plan.start, usualBaseline: usualBaseline, readings: recording)
+    }
+
     private mutating func step() {
+        detector?.update(at: now)
+        if let findings = detector?.findings, findings != record.sleep, record.rangAt == nil {
+            record.sleepFindingsChanged(to: findings)
+        }
         while
             appIsRunning,
             let sighting = lookAtAlarm(),
@@ -182,6 +206,9 @@ struct Simulation {
     }
 
     private func checkThatAnAlarmIsSet() {
+        if record.due > record.plan.latest {
+            Issue.record("The alarm is later than the latest time at \(now)")
+        }
         guard record.plan.setsAlarm, !iOSRefusesNewAlarms, record.ending == nil, now < record.due else { return }
         // The app checks once a minute, so that's how long it may take to notice.
         if let alarmsLostAt, now < alarmsLostAt + Tuning.alarmCheckInterval { return }

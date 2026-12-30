@@ -26,17 +26,65 @@ struct NightRecordTests {
         #expect(night.report().verdict == .passed)
     }
 
-    @Test("While the alarm rings, nothing else happens until somebody stops it")
-    func ringsUntilStopped() {
+    @Test("Nobody stops the alarm: after 2 minutes the backup sound joins in, for 15 minutes")
+    func ringsUntilStopped() throws {
         var night = Simulation(.quick(start: start))
         night.sleeperStopsAlarmAfter = 20 * 60
-        night.run(until: night.record.plan.latest + 15 * 60)
+        let rings = try #require(night.record.plan.replacement).newTime
+        night.run(until: rings + 119)
         #expect(night.record.isRinging)
         #expect(night.record.backup == nil)
 
-        night.run(for: 10 * 60)
-        #expect(!night.record.isRinging)
+        night.run(for: 1)
+        #expect(night.record.isRinging)
+        #expect(night.record.isBackupSounding)
+        #expect(night.record.backup?.reason == .ignored)
+
+        night.run(until: rings + 19 * 60)
+        #expect(night.record.isRinging)
+        #expect(night.record.backup?.stoppedAt == rings + 17 * 60)
+        #expect(night.record.ending == nil)
+
+        night.run(until: rings + 21 * 60)
         #expect(night.record.ending == .rang)
+        #expect(night.verdict("Alarm rang on time") == .passed)
+        #expect(night.verdict("Backup sound joined in") == .passed)
+    }
+
+    @Test("Stopping the alarm also ends the backup sound that joined in")
+    func stoppedAfterTheBackupJoinedIn() {
+        var night = Simulation(.quick(start: start))
+        night.sleeperStopsAlarmAfter = 3 * 60
+        night.run(for: 10 * 60)
+        #expect(night.record.backup?.reason == .ignored)
+        #expect(night.record.ending == .rang)
+        #expect(night.report().verdict == .passed)
+    }
+
+    @Test("iOS stops answering while the alarm rings: the backup sound joins in all the same")
+    func iOSStopsAnsweringWhileRinging() {
+        var night = Simulation(.quick(start: start))
+        night.sleeperStopsAlarmAfter = 3600
+        night.run(until: night.record.plan.latest)
+        #expect(night.record.isRinging)
+        night.iOSAnswersAfter = nil
+        night.run(for: 3 * 60)
+        #expect(night.record.backup?.reason == .ignored)
+        #expect(night.record.isBackupSounding)
+    }
+
+    @Test("A late alarm that nobody stops: the backup sound comes back after 2 minutes")
+    func lateAndIgnored() {
+        var night = Simulation(.quick(start: start))
+        night.alarmDelay = 43
+        night.sleeperStopsAlarmAfter = 3600
+        night.run(until: night.record.plan.latest)
+        #expect(night.record.rangAt != nil)
+        #expect(!night.record.isBackupSounding)
+        night.run(for: 2 * 60)
+        #expect(night.record.isBackupSounding)
+        #expect(night.record.backup?.reason == .ignored)
+        #expect(night.verdict("Alarm rang on time") == .failed)
     }
 
     @Test("A stopped alarm ends the night, even if iOS still lists it as ringing")
@@ -61,7 +109,7 @@ struct NightRecordTests {
         #expect(Array(night.alarms.values) == [replacement.newTime])
     }
 
-    @Test("iOS refuses to replace the alarm: the first alarm stays")
+    @Test("iOS refuses to replace the alarm: the first alarm stays, and the app keeps trying now and then")
     func replacingFails() throws {
         let plan = NightPlan.locked(start: start)
         let replacement = try #require(plan.replacement)
@@ -69,7 +117,7 @@ struct NightRecordTests {
         night.iOSRefusesNewAlarms = true
         night.run(for: 40 * 60)
 
-        #expect(night.record.replaceFailures.map(\.time) == [replacement.at, replacement.at + 10, replacement.at + 20])
+        #expect(night.record.replaceFailures.map { $0.time.timeIntervalSince(replacement.at) } == [0, 10, 20, 320, 620])
         #expect(night.record.replaced == nil)
         #expect(night.record.rangAt == plan.latest)
         #expect(night.verdict("Alarm replaced in the background") == .failed)
@@ -321,5 +369,30 @@ struct NightRecordTests {
         night.run(for: 10 * 60)
         let data = try JSONEncoder().encode(night.record)
         #expect(try JSONDecoder().decode(NightRecord.self, from: data) == night.record)
+    }
+
+    @Test("Nights saved by version 0.1.0 can still be read")
+    func savedByAnOlderVersion() throws {
+        let json = """
+            {
+              "plan": {
+                "kind": "night", "start": 800000020, "latest": 800023200, "setsAlarm": true,
+                "replacement": { "at": 800003620, "newTime": 800022900 }
+              },
+              "fileName": "2026-12-30 22.10.00 night.csv",
+              "alarm": { "id": "7C7C1D5B-3E0F-4C39-9D0B-0D4A3E1B7F10", "time": 800022900 },
+              "replaceAskedAt": 800003620.4,
+              "replaced": { "time": 800003621.1, "phone": "locked" },
+              "replaceFailures": [],
+              "sawItRing": true, "rangAt": 800022900.6, "stoppedAt": 800022910.2,
+              "relaunches": [],
+              "ending": "rang", "endedAt": 800022910.2
+            }
+            """
+        let record = try JSONDecoder().decode(NightRecord.self, from: Data(json.utf8))
+        #expect(record.plan.kind == .night)
+        #expect(record.ending == .rang)
+        #expect(record.sleep == nil)
+        #expect(record.plan.sleepLength == nil)
     }
 }

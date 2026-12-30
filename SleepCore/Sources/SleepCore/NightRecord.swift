@@ -51,6 +51,8 @@ public struct NightRecord: Codable, Equatable, Sendable {
         case unknown
         /// The backup sound test never set one.
         case notSet = "not_set"
+        /// The alarm has been ringing for a while, but nobody has stopped it.
+        case ignored
     }
 
     public struct Backup: Codable, Equatable, Sendable {
@@ -79,9 +81,13 @@ public struct NightRecord: Codable, Equatable, Sendable {
     public let fileName: String
     /// The alarm that counts. Any other alarm of this app is a leftover.
     public private(set) var alarm: Alarm?
-    /// When the app first asked iOS for the new alarm.
+    /// What the heart rate has said about falling asleep. Only a real night looks for that.
+    public private(set) var sleep: SleepFindings?
+    /// When the app first asked iOS for a new alarm.
     public private(set) var replaceAskedAt: Date?
+    /// When the alarm was last moved to another time.
     public private(set) var replaced: Moment?
+    /// Failed attempts to move the alarm to where it belongs now.
     public private(set) var replaceFailures: [Failure] = []
     public private(set) var restoreFailure: Failure?
     /// When the alarm started ringing. If the app didn't see that, it's when the alarm was stopped.
@@ -120,27 +126,35 @@ extension NightRecord {
         // This comes first, because iOS sometimes lists an alarm as ringing after it was stopped.
         if stoppedAt != nil { return .finish(.rang) }
 
-        if sighting == .ringing {
-            if rangAt == nil { return .noteRinging }
-            // The real alarm has taken over from the backup sound.
-            return isBackupSounding ? .stopBackup : nil
+        if let backup, backup.stoppedAt == nil, now >= backup.started.time.addingTimeInterval(Tuning.backupMaximum) {
+            return .stopBackup
         }
-
-        if rangAt != nil {
-            // It rang earlier. If it doesn't any more, somebody stopped it.
-            return sighting == .unknown ? nil : .noteStopped
+        if sighting == .ringing || (rangAt != nil && sighting == .unknown) {
+            return actionWhileRinging(at: now)
         }
+        // It rang earlier and doesn't any more, so somebody stopped it.
+        if rangAt != nil { return .noteStopped }
 
         if let backup {
-            if backup.stoppedAt != nil { return .finish(.backup) }
-            let lastedTooLong = now >= backup.started.time.addingTimeInterval(Tuning.backupMaximum)
-            return lastedTooLong ? .stopBackup : nil
+            return backup.stoppedAt == nil ? nil : .finish(.backup)
         }
-
         if now >= due {
             return actionForSilentAlarm(at: now, sighting: sighting, phone: phone)
         }
         return actionBeforeAlarm(at: now, sighting: sighting, phone: phone)
+    }
+
+    private func actionWhileRinging(at now: Date) -> NightAction? {
+        guard let rangAt else { return .noteRinging }
+
+        // Two alarms in the same minute can silence each other, and then iOS still says that this one is ringing.
+        // It may also just be too quiet.
+        let isIgnored = now >= rangAt.addingTimeInterval(Tuning.joinInAfter)
+        if isBackupSounding {
+            // Before that, the real alarm takes over from the backup sound.
+            return isIgnored ? nil : .stopBackup
+        }
+        return isIgnored && backup?.reason != .ignored ? .startBackup(.ignored) : nil
     }
 
     private func actionForSilentAlarm(at now: Date, sighting: AlarmSighting, phone: PhoneState) -> NightAction? {
@@ -171,23 +185,37 @@ extension NightRecord {
         if let closesAppAt = plan.closesAppAt, closedItselfAt == nil, now >= closesAppAt, phone != .open {
             return .closeApp
         }
-        if let replacement = plan.replacement, shouldReplace(replacement, at: now) {
-            return .replaceAlarm(with: replacement.newTime)
+        if let time = betterTime(at: now), mayTryToReplace(at: now) {
+            return .replaceAlarm(with: time)
         }
         return nil
     }
 
-    private func shouldReplace(_ replacement: NightPlan.Replacement, at now: Date) -> Bool {
-        guard
-            replaced == nil,
-            now >= replacement.at,
-            // With less than half a minute to go, the alarm that's already set is the safer one.
-            now < replacement.newTime.addingTimeInterval(-30),
-            replaceFailures.count < Tuning.replaceAttempts
-        else { return false }
+    /// When the alarm should ring, going by what's known at this moment.
+    public func rightTime(at now: Date) -> Date {
+        if let replacement = plan.replacement, now >= replacement.at {
+            return replacement.newTime
+        }
+        guard let length = plan.sleepLength, let start = sleep?.start else { return plan.latest }
+        return min(start.addingTimeInterval(length).roundedUpToMinute, plan.latest)
+    }
 
+    /// Where to move the alarm. `nil` if it's already right, or if it's due so soon that it's safer not to touch it.
+    private func betterTime(at now: Date) -> Date? {
+        guard let alarm else { return nil }
+        let right = rightTime(at: now)
+        let soonest = now.addingTimeInterval(Tuning.shortestNotice).roundedUpToMinute
+        if right < soonest {
+            // The app found out too late, for example because it was closed. So it rings as soon as it safely can.
+            return alarm.time > soonest ? soonest : nil
+        }
+        return alarm.time == right || alarm.time < soonest ? nil : right
+    }
+
+    private func mayTryToReplace(at now: Date) -> Bool {
         guard let lastFailure = replaceFailures.last else { return true }
-        return now >= lastFailure.time.addingTimeInterval(Tuning.retryDelay)
+        let delay = replaceFailures.count < Tuning.replaceAttempts ? Tuning.retryDelay : Tuning.longRetryDelay
+        return now >= lastFailure.time.addingTimeInterval(delay)
     }
 }
 
@@ -198,6 +226,12 @@ extension NightRecord {
     public mutating func alarmWasSet(_ alarm: Alarm) {
         self.alarm = alarm
         restoreFailure = nil
+    }
+
+    public mutating func sleepFindingsChanged(to findings: SleepFindings) {
+        sleep = findings
+        // The alarm may belong somewhere else now, and that hasn't been tried yet.
+        replaceFailures = []
     }
 
     public mutating func askedForNewAlarm(at time: Date) {

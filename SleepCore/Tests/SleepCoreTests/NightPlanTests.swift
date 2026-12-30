@@ -86,7 +86,20 @@ struct NightPlanTests {
         #expect(NightPlan.restart(start: start).latest == date(2027, 1, 15, 14, 4))
     }
 
-    @Test("A night replaces its alarm after an hour")
+    @Test("A real night starts with an alarm at the latest time")
+    func sleep() {
+        let start = date(2027, 1, 15, 22, 0)
+        let latest = date(2027, 1, 16, 4, 30)
+        let plan = NightPlan.sleep(start: start, latest: latest, length: 8 * 3600)
+        #expect(plan.kind.isWholeNight)
+        #expect(plan.latest == latest)
+        #expect(plan.sleepLength == 8 * 3600)
+        #expect(plan.setsAlarm)
+        #expect(plan.replacement == nil)
+        #expect(!NightPlan.Kind.tests.contains(.sleep))
+    }
+
+    @Test("The full night test replaces its alarm after an hour")
     func night() {
         let start = date(2027, 1, 15, 22, 0)
         let latest = date(2027, 1, 16, 4, 30)

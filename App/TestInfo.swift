@@ -1,10 +1,11 @@
 import Foundation
 import SleepCore
 
-/// The words for each test.
+/// The words for a night and for each test.
 extension NightPlan.Kind {
     var title: String {
         switch self {
+        case .sleep: "Night"
         case .quick: "Quick test"
         case .backup: "Backup sound"
         case .locked: "30 minutes locked"
@@ -18,12 +19,14 @@ extension NightPlan.Kind {
         case .quick, .restart: "About 4 minutes"
         case .backup: "About 3 minutes"
         case .locked: "About 31 minutes"
-        case .night: "One night"
+        case .night, .sleep: "One night"
         }
     }
 
     var purpose: String {
         switch self {
+        case .sleep:
+            "Works out when you fall asleep and sets the alarm for the right time."
         case .quick:
             "Checks that SleepAlarm can replace an alarm while the phone is locked, and that the new one rings."
         case .backup:
@@ -39,6 +42,8 @@ extension NightPlan.Kind {
 
     var steps: [String] {
         switch self {
+        case .sleep:
+            []
         case .quick:
             [
                 "Put the band on and wait until this phone shows your heart rate.",
@@ -78,7 +83,7 @@ extension NightPlan.Kind {
 
     /// What the alarm itself says.
     var alarmTitle: LocalizedStringResource {
-        self == .night ? "Wake up" : "SleepAlarm test"
+        isWholeNight ? "Wake up" : "SleepAlarm test"
     }
 }
 

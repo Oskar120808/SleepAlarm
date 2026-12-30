@@ -44,7 +44,7 @@ struct HomeView: View {
                 PermissionSection()
 
                 Section {
-                    ForEach(NightPlan.Kind.allCases, id: \.self) { kind in
+                    ForEach(NightPlan.Kind.tests, id: \.self) { kind in
                         NavigationLink {
                             TestView(kind: kind)
                         } label: {

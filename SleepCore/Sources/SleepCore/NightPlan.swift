@@ -1,18 +1,27 @@
 import Foundation
 
-/// Which alarms to set, and when. The tests below follow a fixed plan.
+/// Which alarms to set, and when. In a real night that depends on when you fall asleep. The tests follow a fixed plan.
 public struct NightPlan: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable {
+    /// These names end up in saved nights and in file names, so don't rename them.
+    public enum Kind: String, Codable, Sendable {
+        /// A real night, with an alarm that depends on when you fall asleep.
+        case sleep
+
         /// Replaces an alarm and rings, within a few minutes.
         case quick
         /// Sets no alarm at all, so the backup sound has to step in.
         case backup
         /// Half an hour with the phone locked.
         case locked
-        /// A whole night.
+        /// A whole night, with an alarm that moves after an hour.
         case night
         /// Closes the app, so iOS has to start it again.
         case restart
+
+        /// In the order in which to do them.
+        public static let tests: [Kind] = [.quick, .backup, .locked, .night, .restart]
+
+        public var isWholeNight: Bool { self == .sleep || self == .night }
     }
 
     public struct Replacement: Codable, Equatable, Sendable {
@@ -31,9 +40,24 @@ public struct NightPlan: Codable, Equatable, Sendable {
     public let replacement: Replacement?
     /// When the app closes itself in the restart test.
     public let closesAppAt: Date?
+    /// How long you want to sleep. Only a real night has this.
+    public internal(set) var sleepLength: TimeInterval?
 }
 
 extension NightPlan {
+    /// Sets the alarm for the latest time, and moves it once it's clear when you fell asleep.
+    public static func sleep(start: Date, latest: Date, length: TimeInterval) -> NightPlan {
+        NightPlan(
+            kind: .sleep,
+            start: start,
+            latest: latest,
+            setsAlarm: true,
+            replacement: nil,
+            closesAppAt: nil,
+            sleepLength: length
+        )
+    }
+
     public static func quick(start: Date) -> NightPlan {
         replacing(.quick, start: start, after: 60, ringingAfter: 3 * 60)
     }
@@ -65,7 +89,7 @@ extension NightPlan {
     }
 
     /// Sets the alarm for the latest time, then moves it 5 minutes earlier after an hour.
-    /// That's about when the finished app would move it, once you're asleep.
+    /// This tests the same thing that happens in a real night, but doesn't depend on when you fall asleep.
     public static func night(start: Date, latest: Date) -> NightPlan {
         let hasTimeToReplace = latest.timeIntervalSince(start) >= shortestNight
         return NightPlan(
