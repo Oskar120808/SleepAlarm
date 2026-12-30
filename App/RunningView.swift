@@ -98,7 +98,11 @@ private struct AlarmSection: View {
             return "That's your latest time. Once you're asleep, the alarm moves to \(length) later, if that's earlier than this."
         }
         let asleep = "You fell asleep at \(start.formatted(date: .omitted, time: .shortened))."
-        return record.due < record.plan.latest
+        let right = record.rightTime(at: .now)
+        guard record.due == right else {
+            return "\(asleep) \(length) later is \(right.formatted(date: .omitted, time: .shortened)), but the alarm isn't set for that yet."
+        }
+        return right < record.plan.latest
             ? "\(asleep) This is \(length) later."
             : "\(asleep) \(length) later would be after your latest time."
     }

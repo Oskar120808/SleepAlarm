@@ -216,7 +216,7 @@ private struct NightRow: View {
     var body: some View {
         HStack {
             VStack(alignment: .leading) {
-                Text(result.record.plan.start.formatted(.dateTime.weekday(.wide).day().month()))
+                Text(result.title)
                 Text(summary)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)

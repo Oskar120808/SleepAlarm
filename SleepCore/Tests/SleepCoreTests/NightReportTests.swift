@@ -29,6 +29,17 @@ struct NightReportTests {
         #expect(night.verdict(title, stats: stats(gap: 601)) == .failed)
     }
 
+    @Test("Ending it before the alarm rings is fine for a night, but a test then shows nothing")
+    func endedEarly() {
+        for plan in [NightPlan.sleep(start: start, latest: start + 6 * 3600, length: 8 * 3600), .locked(start: start)] {
+            var night = Simulation(plan)
+            night.run(for: 10 * 60)
+            night.endByHand()
+            #expect(night.verdict("Alarm rang on time") == (plan.kind == .sleep ? nil : .unclear))
+            #expect(night.report().verdict == (plan.kind == .sleep ? .passed : .unclear))
+        }
+    }
+
     @Test("The backup sound test doesn't need the band")
     func backupTestWithoutBand() {
         #expect(Simulation(.backup(start: start)).verdict(title) == nil)

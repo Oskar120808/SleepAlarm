@@ -130,6 +130,8 @@ extension NightReport {
         if record.ending == .missed {
             return Check(title, .unclear, "\(due), but SleepAlarm wasn't running then, so it can't tell.")
         }
+        // Somebody who's up before the alarm ends the night by hand. Nothing is wrong with that.
+        guard record.plan.kind != .sleep else { return nil }
         return Check(title, .unclear, "\(due), but the test ended before that.")
     }
 

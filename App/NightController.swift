@@ -87,7 +87,7 @@ extension NightController {
             }
         }
         if record == nil, !isStarting {
-            // For the check of the media volume.
+            // The media volume is only up to date after this.
             sound.prepare()
             // An alarm without a night is a leftover.
             if !files.hasRunningNight {
@@ -430,7 +430,9 @@ extension NightController {
         record = nil
         detector = nil
         log = nil
-        if phone != .open {
+        if phone == .open {
+            sound.prepare()
+        } else {
             band.stop()
         }
     }

@@ -27,16 +27,18 @@ struct ResultView: View {
                 SleepSections(result: result, recording: recording)
             }
 
-            Section {
-                HStack {
-                    VerdictIcon(verdict: report.verdict)
-                        .font(.title)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading) {
-                        Text(report.verdict.title).font(.headline)
-                        Text(result.record.plan.start.formatted(date: .abbreviated, time: .shortened))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+            if result.record.plan.kind != .sleep {
+                Section {
+                    HStack {
+                        VerdictIcon(verdict: report.verdict)
+                            .font(.title)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading) {
+                            Text(report.verdict.title).font(.headline)
+                            Text(result.record.plan.start.formatted(date: .abbreviated, time: .shortened))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
@@ -76,7 +78,7 @@ struct ResultView: View {
                 }
             }
         }
-        .navigationTitle(result.record.plan.kind.title)
+        .navigationTitle(result.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             events = night.events(of: result)
@@ -89,7 +91,7 @@ struct ResultView: View {
     /// Text to paste into a chat.
     private func summary(_ report: NightReport) -> String {
         let checks = report.checks.map { "\($0.verdict.title): \($0.title). \($0.detail)" }
-        return (["\(result.record.plan.kind.title): \(report.verdict.title)"] + sleepSummary + checks + [""] + events.map(line))
+        return (["\(result.title): \(report.verdict.title)"] + sleepSummary + checks + [""] + events.map(line))
             .joined(separator: "\n")
     }
 

@@ -15,8 +15,10 @@ final class SleepAlarmUITests: XCTestCase {
         waitForAlarm()
         alarmStopButton.tap()
 
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 60), "The test didn't pass")
         checkResult(["Heart rate recorded", "Alarm replaced in the background", "Alarm rang on time"])
-        XCTAssertTrue(app.staticTexts["Passed"].exists, "The test didn't pass")
     }
 
     /// Without an alarm, the app makes the noise itself.
@@ -33,29 +35,32 @@ final class SleepAlarmUITests: XCTestCase {
         screenshot("Backup sound in the app")
         stop.tap()
 
+        XCTAssertTrue(app.staticTexts["Passed"].waitForExistence(timeout: 60), "The test didn't pass")
         checkResult(["Backup sound started"])
-        XCTAssertTrue(app.staticTexts["Passed"].exists, "The test didn't pass")
     }
 
     /// Starts a night and ends it again. Then it's the end of a made-up night: the app finds the sleep start in the
     /// recording, moves the alarm and lets it ring. Nobody stops it at first, so the backup sound joins in.
     func testNight() {
         openApp()
+        chooseLatestTime()
         app.buttons["Start night"].tap()
-        let end = app.buttons["End the night"]
-        XCTAssertTrue(end.waitForExistence(timeout: 60), "The night didn't start")
+        XCTAssertTrue(app.navigationBars["Good night"].waitForExistence(timeout: 60), "The night didn't start")
         sleep(2)
         screenshot("Night, just started")
         app.swipeUp()
-        end.tap()
-        app.buttons["End it and cancel the alarm"].firstMatch.tap()
+        app.buttons["End the night"].tap()
+        let confirm = app.buttons["End it and cancel the alarm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 30), "The app didn't ask whether to end the night")
+        screenshot("Night, asking to end it")
+        confirm.tap()
         XCTAssertTrue(app.staticTexts["Google Health"].firstMatch.waitForExistence(timeout: 60), "There's no result")
         sleep(2)
         screenshot("Night, ended right away")
 
-        let app = XCUIApplication()
-        app.launchArguments = ["-fakeNight"]
-        app.launch()
+        let laterThatNight = XCUIApplication()
+        laterThatNight.launchArguments = ["-fakeNight"]
+        laterThatNight.launch()
         let explanation = NSPredicate(format: "label CONTAINS 'You fell asleep at'")
         let asleep = app.descendants(matching: .any).matching(explanation).firstMatch
         XCTAssertTrue(asleep.waitForExistence(timeout: 90), "The app didn't find the sleep start")
@@ -65,9 +70,16 @@ final class SleepAlarmUITests: XCTestCase {
 
         XCUIDevice.shared.press(.home)
         waitForAlarm()
-        sleep(130)
+        sleep(125)
         screenshot("Alarm ringing for 2 minutes")
-        alarmStopButton.tap()
+        note("Home Screen after 2 minutes", homeScreen.debugDescription)
+        if alarmStopButton.exists {
+            alarmStopButton.tap()
+        } else {
+            app.activate()
+            screenshot("Alarm ringing for 2 minutes, in the app")
+            app.buttons["Stop"].tap()
+        }
 
         sleep(3)
         app.activate()
@@ -79,10 +91,8 @@ final class SleepAlarmUITests: XCTestCase {
         sleep(1)
         screenshot("Morning, compared")
         app.swipeUp()
-        sleep(1)
-        screenshot("Morning, chart")
+        sleep(2)
         checkResult(["Heart rate recorded", "Alarm moved", "Alarm rang on time", "Backup sound joined in"])
-        XCTAssertFalse(app.images["Failed"].exists, "Something failed")
 
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Start night"].waitForExistence(timeout: 30))
@@ -117,6 +127,24 @@ final class SleepAlarmUITests: XCTestCase {
         screenshot("Start screen")
     }
 
+    /// The start screen is drawn again every second. That mustn't close the picker.
+    private func chooseLatestTime() {
+        // A problem here mustn't hide what the rest of the test would show.
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+
+        app.datePickers.firstMatch.tap()
+        sleep(4)
+        screenshot("Choosing the latest time")
+        note("Choosing the latest time", app.debugDescription)
+        XCTAssertTrue(app.pickerWheels.firstMatch.exists, "The time picker is gone")
+        app.pickerWheels.firstMatch.adjust(toPickerWheelValue: "6")
+        // A tap next to the picker closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        sleep(2)
+        screenshot("Start screen with another latest time")
+    }
+
     private func startTest(_ name: String) {
         app.swipeUp()
         app.staticTexts["Tests"].firstMatch.tap()
@@ -149,18 +177,24 @@ final class SleepAlarmUITests: XCTestCase {
     }
 
     private func checkResult(_ checks: [String]) {
-        sleep(3)
-        app.activate()
-        XCTAssertTrue(app.staticTexts["Checks"].waitForExistence(timeout: 60), "There's no result")
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+
         sleep(1)
         screenshot("Result")
         note("Result", app.debugDescription)
         for check in checks {
+            // Rows that are far away from the screen don't exist yet.
+            for _ in 0..<5 where !app.staticTexts[check].exists {
+                app.swipeUp()
+            }
             XCTAssertTrue(app.staticTexts[check].exists, "\(check) is missing")
         }
+        XCTAssertFalse(app.images["Failed"].exists, "Something failed")
         app.swipeUp()
+        sleep(1)
         screenshot("Result, further down")
-        app.swipeDown()
+        note("Result, further down", app.debugDescription)
     }
 
     // MARK: Evidence

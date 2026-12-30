@@ -15,6 +15,15 @@ nonisolated struct FinishedNight: Codable, Identifiable {
     var report: NightReport { NightReport(record: record, stats: stats, clock: clock) }
 }
 
+extension FinishedNight {
+    /// A night is known by the evening it began, and a test by its name.
+    var title: String {
+        record.plan.kind == .sleep
+            ? record.plan.start.formatted(.dateTime.weekday(.wide).day().month())
+            : record.plan.kind.title
+    }
+}
+
 /// The files on the phone. Recordings go to SleepAlarm's folder in the Files app, everything else stays out of sight.
 struct NightFiles {
     private let recordings = URL.documentsDirectory
