@@ -117,6 +117,9 @@ extension NightRecord {
     public func nextAction(at now: Date, alarm sighting: AlarmSighting, phone: PhoneState) -> NightAction? {
         guard ending == nil else { return nil }
 
+        // This comes first, because iOS sometimes lists an alarm as ringing after it was stopped.
+        if stoppedAt != nil { return .finish(.rang) }
+
         if sighting == .ringing {
             if rangAt == nil { return .noteRinging }
             // The real alarm has taken over from the backup sound.
@@ -124,8 +127,7 @@ extension NightRecord {
         }
 
         if rangAt != nil {
-            // It rang earlier. If it's no longer there, somebody stopped it.
-            if stoppedAt != nil { return .finish(.rang) }
+            // It rang earlier. If it doesn't any more, somebody stopped it.
             return sighting == .unknown ? nil : .noteStopped
         }
 

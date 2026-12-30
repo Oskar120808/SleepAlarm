@@ -76,9 +76,11 @@ jobs:
           fi
           grep -E "warning:|Test Case .*passed|Test run with" build/test.log | sort -u | head -50 || true
 
-      - name: Collect the screenshots
+      - name: Collect the screenshots and the made-up recording
         if: always()
-        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
+        run: |
+          xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
+          find ~/Library/Developer/CoreSimulator/Devices -path "*/Documents/*" -name "*.csv" -exec cp {} build/screenshots/ \;
 
       - uses: actions/upload-artifact@v7
         if: always()

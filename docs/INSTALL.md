@@ -57,6 +57,11 @@ If iloader says **Maximum certificates reached**, apps you installed with anothe
 2. If iOS says Developer Mode is needed, turn it on as described in step 1 [above](#add-the-iphone-to-atvloadly).
 3. Open SleepAlarm and allow alarms, notifications and Bluetooth when it asks.
 
+Two things can stop SleepAlarm from waking you, and it can't notice either of them:
+
+- Don't hide the app or lock it with Face ID. iOS then [doesn't ring its alarms](https://developer.apple.com/forums/thread/797158).
+- Don't set another alarm for the same minute, not even in the Clock app. They can [silence each other](https://developer.apple.com/forums/thread/855535).
+
 ## Connect the band
 
 The band only sends its heart rate to other apps if you allow it. You do this once:

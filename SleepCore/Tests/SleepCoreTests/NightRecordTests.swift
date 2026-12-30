@@ -39,6 +39,19 @@ struct NightRecordTests {
         #expect(night.record.ending == .rang)
     }
 
+    @Test("A stopped alarm ends the night, even if iOS still lists it as ringing")
+    func stoppedButStillListed() {
+        var night = Simulation(.quick(start: start))
+        night.sleeperStopsAlarmAfter = 3600
+        night.run(until: night.record.plan.latest)
+        #expect(night.record.isRinging)
+
+        night.tapStopOnAlarm(iOSStillListsIt: true)
+        night.run(for: 1)
+        #expect(night.record.ending == .rang)
+        #expect(night.report().verdict == .passed)
+    }
+
     @Test("The old alarm is gone after the new one is set")
     func onlyOneAlarmIsLeft() throws {
         let plan = NightPlan.locked(start: start)
@@ -212,7 +225,7 @@ struct NightRecordTests {
         night.run(for: 90)
         night.appIsRunning = false
         night.run(until: night.record.due)
-        night.tapStopOnAlarmWhileAppIsClosed()
+        night.tapStopOnAlarm()
         night.startApp(byHand: false)
         night.run(for: 60)
         #expect(night.record.backup == nil)

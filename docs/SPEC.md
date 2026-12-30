@@ -27,6 +27,7 @@ Other developers found the following, so it has to be checked on the real band:
 - AlarmKit alarms [can ring late](https://developer.apple.com/forums/thread/846063) when the phone has been asleep for hours. The heart rate stream keeps running until the alarm has rung, because it should keep waking the phone.
 - If the alarm isn't ringing 10 seconds after it's due, the app plays a loud sound itself (audio background mode, `AVAudioSession` `.playback` with `.mixWithOthers`).
 - If the band disconnects, the data is unclear or sleep never seems to start, the latest alarm stays.
+- Two alarms in the same minute [can silence each other](https://developer.apple.com/forums/thread/855535), also when one is from the Clock app. SleepAlarm can't see other alarms, so it has to say this.
 
 Extra safety measures:
 

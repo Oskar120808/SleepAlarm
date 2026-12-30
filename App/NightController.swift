@@ -148,7 +148,7 @@ extension NightController {
         stayAwake = StayAwake(start: .now)
         nextAlarmCheck = .distantPast
         openLog(new.fileName)
-        note(.started, "\(plan.kind.rawValue); \(AppInfo.summary); \(sound.summary); band \(band.summary)")
+        note(.started, [plan.kind.rawValue, AppInfo.summary, AppInfo.power, sound.summary, "band \(band.summary)"].joined(separator: "; "))
         note(.alarmSet, new.alarm.map { "Due at \(clock($0.time))" } ?? "No alarm, on purpose")
         band.start()
         startTicking()
@@ -298,7 +298,7 @@ extension NightController {
         guard var ended = record else { return }
         let now = Date.now
         ended.end(ending, at: now)
-        note(.ended, ending.rawValue)
+        note(.ended, "\(ending.rawValue); \(AppInfo.power)")
 
         ticker?.cancel()
         sound.stop()

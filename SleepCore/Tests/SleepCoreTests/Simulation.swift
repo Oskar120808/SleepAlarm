@@ -64,8 +64,8 @@ struct Simulation {
         }
     }
 
-    mutating func tapStopOnAlarmWhileAppIsClosed() {
-        iOSLosesAlarms()
+    mutating func tapStopOnAlarm(iOSStillListsIt: Bool = false) {
+        if !iOSStillListsIt { iOSLosesAlarms() }
         record.alarmWasStopped(at: now)
     }
 
