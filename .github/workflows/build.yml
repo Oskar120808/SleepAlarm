@@ -19,10 +19,12 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
-  # Plays whole nights with a made-up clock, in a few seconds.
+  # Plays whole nights with a made-up clock, in a few seconds. Linux starts much sooner than a Mac,
+  # and it proves that the package doesn't need iOS. The simulator runs the same tests on iOS.
   package:
-    runs-on: macos-26
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - run: swift test --package-path SleepCore

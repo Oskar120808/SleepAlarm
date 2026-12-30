@@ -78,3 +78,4 @@ schemes:
     test:
       targets:
         - SleepAlarmUITests
+        - package: SleepCore/SleepCoreTests
