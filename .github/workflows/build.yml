@@ -87,7 +87,8 @@ jobs:
           grep -E "warning:" build/build.log | sort -u | head -50 || true
 
       # A simulator keeps its Mac busy for minutes after it starts, so the app is built before that.
-      # The tests give up when the app takes a minute to open, so they wait until apps open quickly, twice in a row.
+      # The test tool gives up when it can't open the app or read its screen within a minute. That happened with a load
+      # of about 800, so the tests wait until the load is lower and apps have opened quickly twice in a row.
       - name: Start the simulator
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
@@ -97,10 +98,11 @@ jobs:
             result="failed after"
             if xcrun simctl launch "$SIMULATOR" com.apple.Preferences; then result="took"; fi
             seconds=$(( SECONDS - start ))
-            echo "$(date +%T) Opening Settings $result $seconds s. Load: $(sysctl -n vm.loadavg)"
+            load="$(sysctl -n vm.loadavg | awk '{ print int($2) }')"
+            echo "$(date +%T) Opening Settings $result $seconds s. Load: $load"
             xcrun simctl terminate "$SIMULATOR" com.apple.Preferences || true
             if [[ "$result" == "took" ]] && (( seconds <= 4 )); then quick=$(( quick + 1 )); else quick=0; fi
-            if (( quick == 2 )); then break; fi
+            if (( quick >= 2 && load < 400 )); then break; fi
             sleep 10
           done
 
