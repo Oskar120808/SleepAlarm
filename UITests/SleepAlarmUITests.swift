@@ -10,9 +10,9 @@ final class SleepAlarmUITests: XCTestCase {
     /// The app replaces an alarm in the background, and the new one rings.
     func testQuickTest() {
         openApp()
-        startTest("Quick test")
-        XCUIDevice.shared.press(.home)
-        waitForAlarm()
+        waitForAlarm {
+            startTest("Quick test")
+        }
         alarmStopButton.tap()
 
         sleep(3)
@@ -60,17 +60,17 @@ final class SleepAlarmUITests: XCTestCase {
 
         let laterThatNight = XCUIApplication()
         laterThatNight.launchArguments = ["-fakeNight"]
-        laterThatNight.launch()
         let explanation = NSPredicate(format: "label CONTAINS 'You fell asleep at'")
         let asleep = app.descendants(matching: .any).matching(explanation).firstMatch
-        XCTAssertTrue(asleep.waitForExistence(timeout: 90), "The app didn't find the sleep start")
-        sleep(3)
-        screenshot("Night, asleep")
-        note("Night, asleep", app.debugDescription)
-
-        XCUIDevice.shared.press(.home)
-        waitForAlarm()
-        sleep(125)
+        waitForAlarm {
+            laterThatNight.launch()
+            XCTAssertTrue(asleep.waitForExistence(timeout: 90), "The app didn't find the sleep start")
+            sleep(3)
+            screenshot("Night, asleep")
+            note("Night, asleep", app.debugDescription)
+        }
+        // The backup sound joins in after 2 minutes. Its notification covers the alarm's button for a few seconds.
+        sleep(140)
         screenshot("Alarm ringing for 2 minutes")
         note("Home Screen after 2 minutes", homeScreen.debugDescription)
         if alarmStopButton.exists {
@@ -165,15 +165,38 @@ final class SleepAlarmUITests: XCTestCase {
         screenshot("\(name), running")
     }
 
+    /// The alarm's own button. The app's notification has "stop" in its text too, but that doesn't prove that iOS shows
+    /// the alarm.
     private var alarmStopButton: XCUIElement {
-        homeScreen.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'stop'")).firstMatch
+        homeScreen.buttons.matching(NSPredicate(format: "label ==[c] 'stop'")).firstMatch
     }
 
-    private func waitForAlarm() {
-        let isRinging = alarmStopButton.waitForExistence(timeout: 6 * 60)
-        screenshot("Alarm ringing")
-        note("Home Screen while ringing", homeScreen.debugDescription)
-        XCTAssertTrue(isRinging, "The alarm never showed a Stop button")
+    /// Starts something that sets an alarm, and waits on the Home Screen until iOS shows that alarm.
+    ///
+    /// In the simulator, iOS sometimes tells the app that an alarm is ringing, but doesn't show it or play its sound.
+    /// So far that was always the first alarm after the simulator had started. The app can't change that, so this tries
+    /// again, but only if iOS did say that the alarm was ringing.
+    private func waitForAlarm(after start: () -> Void) {
+        for attempt in 1...3 {
+            start()
+            XCUIDevice.shared.press(.home)
+            let isShown = alarmStopButton.waitForExistence(timeout: 6 * 60)
+            screenshot(isShown ? "Alarm ringing" : "Alarm not shown")
+            note("Home Screen while ringing", homeScreen.debugDescription)
+            if isShown { return }
+
+            app.activate()
+            let isRinging = app.staticTexts["Nobody stopped the alarm for 2 minutes, so SleepAlarm is making noise too."]
+            XCTAssertTrue(isRinging.waitForExistence(timeout: 60), "The alarm didn't ring")
+            screenshot("Alarm not shown, in the app")
+            print("Alarm \(attempt): iOS said that it was ringing, but didn't show it")
+            app.buttons["Stop"].tap()
+            let done = app.buttons["Done"]
+            XCTAssertTrue(done.waitForExistence(timeout: 60), "There's no result")
+            done.tap()
+            sleep(3)
+        }
+        XCTFail("iOS didn't show any of 3 alarms")
     }
 
     private func checkResult(_ checks: [String]) {

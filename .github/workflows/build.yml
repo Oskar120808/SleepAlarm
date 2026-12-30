@@ -146,7 +146,7 @@ jobs:
             if test_app "$try"; then passed=yes; fi
             stop="$("$RUNNER_TEMP/longest_stop" "$start")"
             echo "Try $try: passed: $passed. The Mac itself stood still for up to $stop s."
-            grep -E "error:|warning:|Test Case .*(passed|failed)|Test run with" "build/test-$try.log" | sort -u | head -50 || true
+            grep -E "error:|warning:|Test Case .*(passed|failed)|Test run with|iOS said" "build/test-$try.log" | sort -u | head -50 || true
             collect "$try"
             if [[ "$passed" == yes ]]; then break; fi
             # Try again only if the Mac stood still or couldn't even start the test tool. Everything else is about the app.
@@ -159,13 +159,14 @@ jobs:
             exit 1
           fi
 
+      # mobiletimerd fires an alarm, SpringBoard presents it, ClockAngel draws it, and only then the sound starts.
       - name: Save what the simulator logged about alarms
         if: failure()
-        timeout-minutes: 5
+        timeout-minutes: 10
         continue-on-error: true
         run: |
-          xcrun simctl spawn "$SIMULATOR" log show --last 20m --style compact \
-            --predicate 'process == "SleepAlarm" OR process CONTAINS[c] "alarm" OR process CONTAINS[c] "timer" OR subsystem CONTAINS[c] "alarm"' \
+          xcrun simctl spawn "$SIMULATOR" log show --last 30m --style compact \
+            --predicate 'process == "SleepAlarm" OR process == "mobiletimerd" OR process == "liveactivitiesd" OR process == "ClockAngel" OR subsystem CONTAINS[c] "alarm" OR (process == "SpringBoard" AND (subsystem CONTAINS[c] "activity" OR subsystem CONTAINS[c] "ToneLibrary" OR eventMessage CONTAINS[c] "ClockAngel"))' \
             > build/simulator.log
 
       - uses: actions/upload-artifact@v7
