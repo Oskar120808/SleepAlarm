@@ -1,9 +1,9 @@
 name: Build
 
-# Every push to main is built. A tag such as v0.1.0 also publishes a release with the .ipa.
+# Every push is tested and built. A tag such as v0.1.0 also publishes a release with the .ipa.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -14,7 +14,63 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
 jobs:
+  # Plays whole nights with a made-up clock, in a few seconds.
+  package:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test --package-path SleepCore
+
+  # Runs the real app with a made-up band and real alarms, on the newest iOS that GitHub has.
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create the Xcode project
+        run: |
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install --quiet xcodegen
+          xcodegen generate
+
+      - name: Test the app
+        run: |
+          mkdir -p build
+          if ! xcodebuild test \
+            -project SleepAlarm.xcodeproj \
+            -scheme SleepAlarm \
+            -destination "platform=iOS Simulator,name=iPhone 17,OS=27.2" \
+            -resultBundlePath build/Tests.xcresult \
+            > build/test.log 2>&1
+          then
+            grep -E "error:|Test Case .*(passed|failed)" build/test.log | sort -u | head -50 || true
+            tail -30 build/test.log
+            exit 1
+          fi
+          grep -E "warning:|Test Case .*passed" build/test.log | sort -u | head -50 || true
+
+      - name: Collect the screenshots
+        if: always()
+        run: xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: simulator
+          path: |
+            build/screenshots
+            build/test.log
+          if-no-files-found: ignore
+
   build:
     runs-on: macos-26
     timeout-minutes: 30
@@ -22,13 +78,9 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Create the Xcode project
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
           xcodebuild -version
           command -v xcodegen >/dev/null || brew install --quiet xcodegen
-          xcodegen --version
           xcodegen generate
 
       - name: Choose the version number
@@ -83,9 +135,16 @@ jobs:
           expect "Build" "$(read_plist CFBundleVersion)" "$GITHUB_RUN_NUMBER"
           expect "Oldest iOS" "$(read_plist MinimumOSVersion)" "26.0"
           expect "Processor" "$(lipo -archs "$app/SleepAlarm")" "arm64"
-          # Without this text iOS never asks for permission to set alarms.
+          expect "Background mode 1" "$(read_plist UIBackgroundModes:0)" "audio"
+          expect "Background mode 2" "$(read_plist UIBackgroundModes:1)" "bluetooth-central"
+          # Without these texts iOS never asks for permission.
           alarm_question="$(read_plist NSAlarmKitUsageDescription)"
-          echo "Alarm question: $alarm_question"
+          bluetooth_question="$(read_plist NSBluetoothAlwaysUsageDescription)"
+          printf "Alarm question: %s\nBluetooth question: %s\n" "$alarm_question" "$bluetooth_question"
+          if grep -q "Made-up band" "$app/SleepAlarm"; then
+            echo "::error::The simulator's made-up band is part of the app"
+            exit 1
+          fi
 
       - name: Package the .ipa
         run: |
@@ -110,7 +169,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [package, simulator, build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -16,12 +16,18 @@ settings:
     MARKETING_VERSION: "0.0.0"
     CURRENT_PROJECT_VERSION: "0"
 
+packages:
+  SleepCore:
+    path: SleepCore
+
 targets:
   SleepAlarm:
     type: application
     platform: iOS
     sources:
       - App
+    dependencies:
+      - package: SleepCore
     info:
       path: App/Info.plist
       properties:
@@ -29,7 +35,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
+        # Recordings show up in the Files app.
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
         NSAlarmKitUsageDescription: SleepAlarm sets your wake-up alarm and moves it once you fall asleep.
+        NSBluetoothAlwaysUsageDescription: SleepAlarm reads your heart rate from your Fitbit to work out when you fall asleep.
+        UIBackgroundModes:
+          - audio
+          - bluetooth-central
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations: {}
@@ -41,8 +54,27 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: local.sleepalarm.app
         TARGETED_DEVICE_FAMILY: "1"
 
+  # Only runs in the simulator. It's never part of the .ipa.
+  SleepAlarmUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - UITests
+    dependencies:
+      - target: SleepAlarm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.sleepalarm.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_VERSION: "5.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+
 schemes:
   SleepAlarm:
     build:
       targets:
         SleepAlarm: all
+        SleepAlarmUITests: [test]
+    test:
+      targets:
+        - SleepAlarmUITests
