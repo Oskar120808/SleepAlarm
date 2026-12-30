@@ -2,7 +2,7 @@
 
 SleepAlarm isn't on the App Store. You install it from a computer with **atvloadly** or **iloader** and a free Apple ID.
 
-Pick one of the two and keep using it. They sign the app differently, so switching can leave you with two copies of it.
+Pick one of the two and keep using it. If you do switch, use the same Apple ID, so the app is installed over the old one and keeps its recordings. The new tool may ask to revoke the old tool's certificate. Other apps you installed with the old tool then stop opening.
 
 A free Apple ID has two limits:
 
@@ -39,10 +39,15 @@ If **Developer Mode** isn't in Settings, do steps 2 and 3 first and open idevice
 ## With iloader
 
 1. On the computer, install [iTunes](https://apple.co/ms) and [iloader](https://iloader.app).
-2. Download `SleepAlarm.ipa` from the [newest release](https://github.com/Oskar120808/SleepAlarm/releases/latest).
+2. Download [SleepAlarm.ipa](https://github.com/Oskar120808/SleepAlarm/releases/latest/download/SleepAlarm.ipa).
 3. Connect the iPhone with a cable, unlock it and tap **Trust**.
-4. In iloader, sign in with your Apple ID and select the iPhone.
-5. Click **Import IPA** and choose the file you downloaded.
+4. In iloader, enter your Apple ID and password, click **Login** and type the code Apple sends you.
+5. Click your iPhone under **iDevice**.
+6. Click **Import IPA** and choose `SleepAlarm.ipa`. Keep the iPhone unlocked until iloader says **Operation completed**.
+
+If signing in fails, change **Anisette Server** under **Settings** to **iloader** and try once more. Don't keep trying: after repeated failures Apple can lock your account until you unlock it at [iforgot.apple.com](https://iforgot.apple.com).
+
+If the iPhone isn't listed, check that iTunes can see it, then click **Refresh**.
 
 If iloader says **Maximum certificates reached**, apps you installed with another tool can stop opening when you continue.
 
@@ -56,6 +61,6 @@ If iloader says **Maximum certificates reached**, apps you installed with anothe
 
 **atvloadly** renews the app by itself about a day before it expires, but only while the iPhone is unlocked and on the same Wi-Fi. Going by atvloadly's code, this doesn't reinstall or close the app. Look at the **Expiration Date** on its home page once a week, and click **Refresh** if it's close.
 
-**iloader** doesn't renew it. Repeat steps 2 to 5 every week.
+**iloader** doesn't renew it. Repeat steps 2 to 6 at least every 7 days. Do it during the day, because installing closes the app.
 
 Deleting the app from the iPhone also deletes everything it recorded. Installing over it doesn't.
