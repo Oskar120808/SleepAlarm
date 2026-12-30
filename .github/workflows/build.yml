@@ -50,11 +50,9 @@ jobs:
     steps: &simulator-steps
       - uses: actions/checkout@v7
 
-      # A simulator is busy for minutes after it starts, so it does that while the app is being built.
-      - name: Start the simulator
+      - name: Choose a simulator
         run: |
           id="$(xcrun simctl list devices "iOS $IOS" | grep -m 1 "iPhone 17 (" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")"
-          xcrun simctl boot "$id"
           echo "SIMULATOR=$id" >> "$GITHUB_ENV"
 
       - &create-project
@@ -84,8 +82,9 @@ jobs:
           fi
           grep -E "warning:" build/build.log | sort -u | head -50 || true
 
-      # The tests give up when the app takes a minute to open.
-      - name: Wait until the simulator opens apps quickly
+      # A simulator keeps its Mac busy for minutes after it starts, so the app is built before that.
+      # The tests give up when the app takes a minute to open, so they wait until apps open quickly.
+      - name: Start the simulator
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
           for _ in {1..40}; do
@@ -101,11 +100,18 @@ jobs:
 
       - name: Test the app
         run: |
+          # Writes down what the app is doing every 10 seconds, to see where it hangs.
+          mkdir -p build/samples
+          while sleep 10; do
+            pid="$(pgrep -x SleepAlarm)" && sudo sample "$pid" 1 -file "build/samples/$(date +%H%M%S).txt" &> /dev/null || true
+          done &
+          trap "kill $!" EXIT
           if ! xcodebuild test-without-building \
             -project SleepAlarm.xcodeproj \
             -scheme SleepAlarm \
             -destination "id=$SIMULATOR" \
             ${{ matrix.only }} \
+            -collect-test-diagnostics never \
             -resultBundlePath build/Tests.xcresult \
             > build/test.log 2>&1
           then
@@ -114,6 +120,15 @@ jobs:
             exit 1
           fi
           grep -E "warning:|Test Case .*passed|Test run with" build/test.log | sort -u | head -50 || true
+
+      - name: Save what the simulator logged about alarms
+        if: failure()
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          xcrun simctl spawn "$SIMULATOR" log show --last 20m --style compact \
+            --predicate 'process == "SleepAlarm" OR process CONTAINS[c] "alarm" OR process CONTAINS[c] "timer" OR subsystem CONTAINS[c] "alarm"' \
+            > build/simulator.log
 
       - name: Collect the screenshots and the made-up recording
         if: always()
@@ -127,6 +142,7 @@ jobs:
           name: iOS ${{ env.IOS }} ${{ matrix.test }}
           path: |
             build/screenshots
+            build/samples
             build/*.log
           if-no-files-found: ignore
 

@@ -21,6 +21,10 @@ public enum Tuning {
 
     /// How often to check that the alarm is still set.
     public static let alarmCheckInterval: TimeInterval = 60
+    /// From this long before the alarm is due, the app checks about every second.
+    public static let alarmWatchedClosely: TimeInterval = 5
+    /// If iOS takes longer than this to say what the alarm is doing, the app stops waiting for it.
+    public static let alarmAnswerLimit: TimeInterval = 3
     /// How often to try replacing an alarm, and how long to wait in between.
     public static let replaceAttempts = 3
     public static let retryDelay: TimeInterval = 10

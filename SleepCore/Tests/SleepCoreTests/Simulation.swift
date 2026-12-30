@@ -13,7 +13,9 @@ struct Simulation {
     /// How long the sleeper lets an alarm ring.
     var sleeperStopsAlarmAfter: TimeInterval = 5
     var iOSRefusesNewAlarms = false
-    var iOSAnswersAboutAlarms = true
+    /// How long iOS takes to say what an alarm is doing. `nil` means that it never does.
+    var iOSAnswersAfter: TimeInterval? = 0
+    var iOSAnswersWithAnError = false
     var appIsRunning = true
 
     // What happened
@@ -22,7 +24,13 @@ struct Simulation {
     private(set) var actions: [(time: Date, action: NightAction)] = []
     /// The alarms iOS has stored, and when they should ring.
     private(set) var alarms: [UUID: Date] = [:]
+    /// How often the app asked iOS about an alarm.
+    private(set) var questions = 0
     private var ringingSince: [UUID: Date] = [:]
+    private var alarmsLostAt: Date?
+
+    private var watch = AlarmWatch()
+    private var openQuestion: (alarm: NightRecord.Alarm, askedAt: Date)?
 
     init(_ plan: NightPlan) {
         record = NightRecord(plan: plan, fileName: "test.csv")
@@ -53,10 +61,13 @@ struct Simulation {
     mutating func iOSLosesAlarms() {
         alarms = [:]
         ringingSince = [:]
+        alarmsLostAt = now
     }
 
     mutating func startApp(byHand: Bool) {
         appIsRunning = true
+        watch = AlarmWatch()
+        openQuestion = nil
         record.appRelaunched(at: Moment(time: now, phone: phone))
         if byHand {
             phone = .open
@@ -108,19 +119,37 @@ struct Simulation {
         }
     }
 
-    private var sighting: AlarmSighting {
-        guard iOSAnswersAboutAlarms else { return .unknown }
-        guard let id = record.alarm?.id, alarms[id] != nil else { return .gone }
-        return ringingSince[id] == nil ? .scheduled : .ringing
+    private func answer(about alarm: UUID) -> AlarmSighting {
+        if iOSAnswersWithAnError { return .unknown }
+        guard alarms[alarm] != nil else { return .gone }
+        return ringingSince[alarm] == nil ? .scheduled : .ringing
     }
 
     // MARK: The app
 
     private mutating func step() {
-        while appIsRunning, let action = record.nextAction(at: now, alarm: sighting, phone: phone) {
+        while
+            appIsRunning,
+            let sighting = lookAtAlarm(),
+            let action = record.nextAction(at: now, alarm: sighting, phone: phone)
+        {
             actions.append((now, action))
             perform(action)
         }
+    }
+
+    private mutating func lookAtAlarm() -> AlarmSighting? {
+        guard let alarm = record.alarm else { return .gone }
+        if watch.shouldAsk(about: alarm.id, at: now) {
+            watch.asked(at: now)
+            openQuestion = (alarm, now)
+            questions += 1
+        }
+        if let question = openQuestion, let iOSAnswersAfter, now >= question.askedAt + iOSAnswersAfter {
+            openQuestion = nil
+            watch.answered(answer(about: question.alarm.id), about: question.alarm, at: now)
+        }
+        return watch.sighting(of: alarm.id, at: now)
     }
 
     private mutating func perform(_ action: NightAction) {
@@ -154,6 +183,8 @@ struct Simulation {
 
     private func checkThatAnAlarmIsSet() {
         guard record.plan.setsAlarm, !iOSRefusesNewAlarms, record.ending == nil, now < record.due else { return }
+        // The app checks once a minute, so that's how long it may take to notice.
+        if let alarmsLostAt, now < alarmsLostAt + Tuning.alarmCheckInterval { return }
         #expect(!alarms.isEmpty, "No alarm was set at \(now)")
     }
 }

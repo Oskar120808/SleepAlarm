@@ -6,7 +6,7 @@ public enum AlarmSighting: Equatable, Sendable {
     case ringing
     /// iOS doesn't list it (any more).
     case gone
-    /// iOS didn't answer.
+    /// iOS answered with an error, or not at all.
     case unknown
 }
 

@@ -5,11 +5,31 @@ import SleepCore
 import SwiftUI
 
 /// Sets, checks and cancels alarms through AlarmKit.
+///
+/// AlarmKit can take long to answer. If that happens while the alarm is due, the app still has to make
+/// its own noise, so nothing here keeps the main thread waiting.
 enum AlarmClock {
     enum Failure: LocalizedError {
         case notListed
 
         var errorDescription: String? { "iOS accepted the alarm but doesn't list it." }
+    }
+
+    /// Does one thing at a time and in order, so `cancelAll` can't catch an alarm that's set after it.
+    private nonisolated static let queue = DispatchQueue(label: "local.sleepalarm.alarms")
+
+    private static func onQueue<Answer: Sendable>(
+        _ work: @escaping @Sendable () throws -> Answer
+    ) async throws -> Answer {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                continuation.resume(with: Result { try work() })
+            }
+        }
+    }
+
+    static func authorizationState() async -> AlarmManager.AuthorizationState {
+        (try? await onQueue { AlarmManager.shared.authorizationState }) ?? .notDetermined
     }
 
     /// Sets an alarm and makes sure that iOS really has it.
@@ -28,31 +48,35 @@ enum AlarmClock {
         )
 
         for _ in 0..<5 {
-            if try AlarmManager.shared.alarms.contains(where: { $0.id == alarm.id }) { return }
+            if try await alarms().contains(where: { $0.id == alarm.id }) { return }
             try await Task.sleep(for: .milliseconds(200))
         }
-        try? AlarmManager.shared.cancel(id: alarm.id)
+        try? await cancel(alarm.id)
         throw Failure.notListed
     }
 
-    static func sighting(of id: UUID?) -> AlarmSighting {
-        guard let alarms = try? AlarmManager.shared.alarms else { return .unknown }
-        guard let alarm = alarms.first(where: { $0.id == id }) else { return .gone }
-        return alarm.state == .alerting ? .ringing : .scheduled
+    /// Every alarm of this app that iOS knows about.
+    static func alarms() async throws -> [Alarm] {
+        try await onQueue { try AlarmManager.shared.alarms }
     }
 
-    static func cancel(_ id: UUID) throws {
-        try AlarmManager.shared.cancel(id: id)
+    static func cancel(_ id: UUID) async throws {
+        try await onQueue { try AlarmManager.shared.cancel(id: id) }
+    }
+
+    static func stop(_ id: UUID) async throws {
+        try await onQueue { try AlarmManager.shared.stop(id: id) }
     }
 
     /// Also stops an alarm that's ringing.
-    static func cancelAll(except id: UUID? = nil) {
-        let alarms = (try? AlarmManager.shared.alarms) ?? []
-        for alarm in alarms where alarm.id != id {
-            if alarm.state == .alerting {
-                try? AlarmManager.shared.stop(id: alarm.id)
-            } else {
-                try? AlarmManager.shared.cancel(id: alarm.id)
+    static func cancelAll() async {
+        try? await onQueue {
+            for alarm in try AlarmManager.shared.alarms {
+                if alarm.state == .alerting {
+                    try? AlarmManager.shared.stop(id: alarm.id)
+                } else {
+                    try? AlarmManager.shared.cancel(id: alarm.id)
+                }
             }
         }
     }
@@ -87,11 +111,12 @@ struct StopAlarmIntent: LiveActivityIntent {
         self.alarmID = alarmID
     }
 
+    @MainActor
     func perform() async throws -> some IntentResult {
+        NightController.shared.alarmWasStopped(id: alarmID)
         if let id = UUID(uuidString: alarmID) {
-            try? AlarmManager.shared.stop(id: id)
+            try? await AlarmClock.stop(id)
         }
-        await NightController.shared.alarmWasStopped(id: alarmID)
         return .result()
     }
 }

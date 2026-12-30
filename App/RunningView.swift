@@ -26,10 +26,10 @@ struct RunningView: View {
                             Text("Nothing was ringing, so SleepAlarm is making the noise itself.")
                         }
                     }
-                }
-
-                Section {
-                    Label("Lock the phone now. Don't swipe SleepAlarm away in the app switcher, because then iOS won't start it again.", systemImage: "lock.iphone")
+                } else {
+                    Section {
+                        Label("Lock the phone now. Don't swipe SleepAlarm away in the app switcher, because then iOS won't start it again.", systemImage: "lock.iphone")
+                    }
                 }
 
                 Section("What happens") {

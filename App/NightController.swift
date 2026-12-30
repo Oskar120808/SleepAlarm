@@ -35,9 +35,8 @@ final class NightController {
     private let launchedAt = Date.now
     @ObservationIgnored private var wasOpened = false
 
-    // What iOS last said about the alarm, and when to ask again.
-    @ObservationIgnored private var sighting = AlarmSighting.unknown
-    @ObservationIgnored private var nextAlarmCheck = Date.distantPast
+    @ObservationIgnored private var alarmWatch = AlarmWatch()
+    @ObservationIgnored private var alarmProblem: String?
     @ObservationIgnored private var isChangingAlarm = false
 
     private init() {}
@@ -78,7 +77,7 @@ extension NightController {
         }
         // An alarm without a night is a leftover.
         if record == nil, !isStarting, !files.hasRunningNight {
-            AlarmClock.cancelAll()
+            cancelAllAlarms()
         }
 
         // Each question makes the app briefly inactive, so this can be called again before the last answer.
@@ -127,7 +126,7 @@ extension NightController {
         defer { isStarting = false }
         problem = nil
         sound.stop()
-        AlarmClock.cancelAll()
+        await AlarmClock.cancelAll()
 
         var new = NightRecord(plan: plan, fileName: files.newFileName(for: plan))
         do {
@@ -138,7 +137,7 @@ extension NightController {
             }
             try files.saveRunning(new)
         } catch {
-            AlarmClock.cancelAll()
+            cancelAllAlarms()
             problem = "The test couldn't start. \(describe(error))"
             return
         }
@@ -146,7 +145,6 @@ extension NightController {
         record = new
         stats = RecordingStats(start: plan.start)
         stayAwake = StayAwake(start: .now)
-        nextAlarmCheck = .distantPast
         openLog(new.fileName)
         note(.started, [plan.kind.rawValue, AppInfo.summary, AppInfo.power, sound.summary, "band \(band.summary)"].joined(separator: "; "))
         note(.alarmSet, new.alarm.map { "Due at \(clock($0.time))" } ?? "No alarm, on purpose")
@@ -165,7 +163,7 @@ extension NightController {
             self.record?.alarmWasStopped(at: .now)
             note(.alarmStopped, "In the app")
         }
-        AlarmClock.cancelAll()
+        cancelAllAlarms()
         save()
         step()
     }
@@ -181,7 +179,7 @@ extension NightController {
 
     func endByHand() {
         guard record != nil else { return }
-        AlarmClock.cancelAll()
+        cancelAllAlarms()
         finish(.cancelled)
     }
 
@@ -226,13 +224,14 @@ extension NightController {
         step()
     }
 
-    /// Runs about once a second, and with every reading.
+    /// Runs about once a second, with every reading, and when iOS has said something about the alarm.
     private func step() {
         // One thing can lead to the next. The limit only makes sure that a mistake can't go on forever.
         for _ in 0..<10 {
             guard
                 let record,
-                let action = record.nextAction(at: .now, alarm: lookAtAlarm(), phone: phone),
+                let sighting = lookAtAlarm(),
+                let action = record.nextAction(at: .now, alarm: sighting, phone: phone),
                 perform(action)
             else { break }
         }
@@ -241,18 +240,52 @@ extension NightController {
         band.reconnectIfSilent()
     }
 
-    /// Asks iOS about the alarm once a minute, and every time once it's due.
-    private func lookAtAlarm() -> AlarmSighting {
+    /// What iOS says about the alarm, or `nil` while it's still thinking. When it answers, `step()` runs again.
+    private func lookAtAlarm() -> AlarmSighting? {
+        guard let alarm = record?.alarm else { return .gone }
         let now = Date.now
-        guard let record, now >= nextAlarmCheck else { return sighting }
-
-        sighting = AlarmClock.sighting(of: record.alarm?.id)
-        if sighting == .scheduled, !isChangingAlarm {
-            AlarmClock.cancelAll(except: record.alarm?.id)
+        if alarmWatch.shouldAsk(about: alarm.id, at: now) {
+            alarmWatch.asked(at: now)
+            Task { await ask(about: alarm, at: now) }
         }
-        let almostDue = record.due.addingTimeInterval(-5)
-        nextAlarmCheck = now < almostDue ? min(now.addingTimeInterval(Tuning.alarmCheckInterval), almostDue) : now
-        return sighting
+        return alarmWatch.sighting(of: alarm.id, at: now)
+    }
+
+    private func ask(about alarm: NightRecord.Alarm, at start: Date) async {
+        var sighting = AlarmSighting.unknown
+        var others = [UUID]()
+        do {
+            let alarms = try await AlarmClock.alarms()
+            let state = alarms.first { $0.id == alarm.id }?.state
+            sighting = state == nil ? .gone : state == .alerting ? .ringing : .scheduled
+            others = alarms.map(\.id).filter { $0 != alarm.id }
+            alarmProblem = nil
+        } catch {
+            let text = "iOS didn't say which alarms are set. \(describe(error))"
+            if text != alarmProblem { note(.alarmProblem, text) }
+            alarmProblem = text
+        }
+        let now = Date.now
+        alarmWatch.answered(sighting, about: alarm, at: now)
+        let seconds = now.timeIntervalSince(start)
+        if seconds >= Tuning.alarmAnswerLimit {
+            note(.alarmProblem, "iOS took \(Int(seconds)) seconds to say which alarms are set")
+        }
+
+        // Any other alarm is a leftover, unless the alarm is changing or has changed since iOS made that list.
+        if sighting == .scheduled, record?.alarm?.id == alarm.id, !isChangingAlarm {
+            for id in others { try? await AlarmClock.cancel(id) }
+        }
+        step()
+    }
+
+    /// Doesn't wait for iOS, but makes sure that there's time for it.
+    private func cancelAllAlarms() {
+        let extraTime = ExtraTime("Cancel the alarm")
+        Task {
+            await AlarmClock.cancelAll()
+            extraTime.end()
+        }
     }
 
     /// Returns whether there may be something else to do right away.
@@ -358,7 +391,6 @@ extension NightController {
         Task {
             await work()
             isChangingAlarm = false
-            nextAlarmCheck = .distantPast
             step()
             extraTime.end()
         }
@@ -383,14 +415,14 @@ extension NightController {
 
         // The night may have ended while iOS was busy.
         guard self.record?.alarm?.id == old.id else {
-            try? AlarmClock.cancel(new.id)
+            try? await AlarmClock.cancel(new.id)
             return
         }
         self.record?.alarmWasReplaced(by: new, at: Moment(time: .now, phone: phone))
         note(.alarmReplaced, "Due at \(clock(time)) instead of \(clock(old.time))")
         save()
         do {
-            try AlarmClock.cancel(old.id)
+            try await AlarmClock.cancel(old.id)
         } catch {
             note(.alarmProblem, "The old alarm couldn't be cancelled. \(describe(error))")
         }
@@ -412,7 +444,7 @@ extension NightController {
         }
 
         guard self.record?.fileName == record.fileName else {
-            try? AlarmClock.cancel(alarm.id)
+            try? await AlarmClock.cancel(alarm.id)
             return
         }
         self.record?.alarmWasSet(alarm)

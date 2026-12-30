@@ -133,13 +133,13 @@ struct NightRecordTests {
         #expect(night.report().verdict == .passed)
     }
 
-    @Test("iOS loses the alarm: it's set again for the same time")
+    @Test("iOS loses the alarm: within a minute it's set again for the same time")
     func lostAlarmIsSetAgain() {
         var night = Simulation(.night(start: start, latest: start + 6 * 3600))
         night.run(for: 2 * 3600)
         let due = night.record.due
         night.iOSLosesAlarms()
-        night.run(for: 1)
+        night.run(for: 60)
 
         #expect(night.actions.last?.action == .restoreAlarm(for: due))
         #expect(Array(night.alarms.values) == [due])
@@ -159,13 +159,64 @@ struct NightRecordTests {
         #expect(night.record.backup?.reason == .gone)
     }
 
-    @Test("iOS doesn't say what the alarm is doing: the backup sound plays to be safe")
-    func iOSDoesNotAnswer() {
+    // MARK: iOS doesn't say what the alarm is doing
+
+    @Test("iOS answers with an error: the backup sound plays to be safe")
+    func iOSAnswersWithAnError() {
         var night = Simulation(.quick(start: start))
-        night.iOSAnswersAboutAlarms = false
+        night.iOSAnswersWithAnError = true
         night.run(until: night.record.plan.latest + 11)
         #expect(night.record.backup?.reason == .unknown)
         #expect(night.record.ending == nil)
+    }
+
+    @Test("iOS never answers: the alarm is still replaced, and the backup sound still starts on time")
+    func iOSNeverAnswers() throws {
+        let plan = NightPlan.quick(start: start)
+        let replacement = try #require(plan.replacement)
+        var night = Simulation(plan)
+        night.iOSAnswersAfter = nil
+        night.run(until: plan.latest + 60)
+
+        #expect(night.record.replaced?.time == replacement.at)
+        #expect(night.record.due == replacement.newTime)
+        #expect(night.record.backup?.reason == .unknown)
+        #expect(night.record.backup?.started.time == replacement.newTime + 10)
+        #expect(night.questions == 1)
+    }
+
+    @Test("iOS gets stuck while the alarm is due: the backup sound plays until it says that the alarm rings")
+    func iOSIsStuckForAWhile() {
+        var night = Simulation(.quick(start: start))
+        night.sleeperStopsAlarmAfter = 3600
+        night.run(until: night.record.plan.latest - 63)
+        let due = night.record.due
+        night.iOSAnswersAfter = 78
+        night.run(for: 120)
+
+        let started = night.record.backup?.started.time ?? .distantFuture
+        #expect(started >= due + 10 && started <= due + 15)
+        #expect(night.record.backup?.stoppedAt == night.record.rangAt)
+        #expect(night.record.isRinging)
+    }
+
+    @Test("iOS takes 2 seconds for every answer: everything still works")
+    func iOSAnswersSlowly() {
+        var night = Simulation(.quick(start: start))
+        night.iOSAnswersAfter = 2
+        night.run(for: 10 * 60)
+
+        #expect(night.record.replaced != nil)
+        #expect(night.record.backup == nil)
+        #expect(night.record.ending == .rang)
+        #expect(night.report().verdict == .passed)
+    }
+
+    @Test("Until the alarm is due, iOS is asked about once a minute")
+    func iOSIsNotAskedTooOften() {
+        var night = Simulation(.night(start: start, latest: start + 6 * 3600))
+        night.run(until: night.record.plan.latest - 6 * 60)
+        #expect(night.questions > 340 && night.questions < 360)
     }
 
     @Test("Nothing happens after the end")
