@@ -100,12 +100,6 @@ jobs:
 
       - name: Test the app
         run: |
-          # Writes down what the app is doing every 10 seconds, to see where it hangs.
-          mkdir -p build/samples
-          while sleep 10; do
-            pid="$(pgrep -x SleepAlarm)" && sudo sample "$pid" 1 -file "build/samples/$(date +%H%M%S).txt" &> /dev/null || true
-          done &
-          trap "kill $!" EXIT
           if ! xcodebuild test-without-building \
             -project SleepAlarm.xcodeproj \
             -scheme SleepAlarm \
@@ -142,7 +136,6 @@ jobs:
           name: iOS ${{ env.IOS }} ${{ matrix.test }}
           path: |
             build/screenshots
-            build/samples
             build/*.log
           if-no-files-found: ignore
 
