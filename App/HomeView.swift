@@ -143,6 +143,11 @@ struct HeartRateRow: View {
                 Text(explanation(at: timeline.date))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if let problem = night.band.problem {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .accessibilityElement(children: .combine)
         }

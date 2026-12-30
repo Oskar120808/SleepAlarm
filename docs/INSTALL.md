@@ -69,7 +69,7 @@ The band only sends its heart rate to other apps if you allow it. You do this on
 1. Open Google Health, go to **Connections** and tap your band.
 2. Tap **Share heart rate**, then **Get started**.
 3. Turn on **Always visible**.
-4. Open SleepAlarm with the band on your wrist. Your heart rate should appear within a few seconds.
+4. Open SleepAlarm with the band on your wrist. Your heart rate should appear within a few seconds. If it doesn't, the start screen says what's wrong.
 
 ## Renew it within 7 days
 

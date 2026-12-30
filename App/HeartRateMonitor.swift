@@ -22,6 +22,8 @@ final class HeartRateMonitor: NSObject {
     private(set) var status = Status.off
     private(set) var latest: HeartRateReading?
     private(set) var bandName: String?
+    /// What went wrong last, in more detail than `status`. Gone once a heart rate arrives.
+    private(set) var problem: String?
     /// Heart rate devices that aren't called Fitbit, in case the band has an unexpected name.
     private(set) var otherDevices: [CBPeripheral] = []
 
@@ -75,6 +77,7 @@ final class HeartRateMonitor: NSObject {
         waiting?.cancel()
         status = .off
         latest = nil
+        problem = nil
 
         #if targetEnvironment(simulator)
         fakeBand.stop()
@@ -97,7 +100,7 @@ final class HeartRateMonitor: NSObject {
             Date.now.timeIntervalSince(lastSign) >= Tuning.reconnectAfter
         else { return }
         lastSign = .now
-        onEvent?(.bandProblem, "Connected but silent, so connecting again")
+        report("Connected but silent, so connecting again")
         central.cancelPeripheralConnection(band)
     }
 
@@ -114,9 +117,15 @@ final class HeartRateMonitor: NSObject {
         latest = reading
         if status != .live {
             status = .live
+            problem = nil
             onEvent?(.bandSending, summary)
         }
         onReading?(reading)
+    }
+
+    private func report(_ text: String) {
+        problem = text
+        onEvent?(.bandProblem, text)
     }
 }
 
@@ -222,6 +231,7 @@ extension HeartRateMonitor {
         stopSearching()
         lastSign = .now
         status = .waiting
+        problem = nil
         peripheral.discoverServices([Self.heartRateService])
 
         waiting?.cancel()
@@ -229,7 +239,8 @@ extension HeartRateMonitor {
             try? await Task.sleep(for: .seconds(Tuning.sharingOffAfter))
             guard let self, !Task.isCancelled, status == .waiting else { return }
             status = .silent
-            onEvent?(.bandProblem, "Connected, but no heart rate arrives")
+            // There may already be a better explanation.
+            if problem == nil { report("Connected, but no heart rate arrives") }
         }
     }
 }
@@ -288,7 +299,7 @@ extension HeartRateMonitor: CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
         guard isWanted, peripheral == band else { return }
-        onEvent?(.bandProblem, "Couldn't connect. \(error.map(describe) ?? "")")
+        report("Couldn't connect. \(error.map(describe) ?? "")")
         Task {
             try? await Task.sleep(for: .seconds(2))
             if status == .connecting { connect() }
@@ -299,7 +310,7 @@ extension HeartRateMonitor: CBCentralManagerDelegate {
 extension HeartRateMonitor: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.heartRateService }) else {
-            onEvent?(.bandProblem, "The band doesn't offer its heart rate. \(error.map(describe) ?? "")")
+            report("The band doesn't offer its heart rate. \(error.map(describe) ?? "")")
             return
         }
         peripheral.discoverCharacteristics([Self.measurement], for: service)
@@ -307,7 +318,7 @@ extension HeartRateMonitor: CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
         guard let characteristic = service.characteristics?.first(where: { $0.uuid == Self.measurement }) else {
-            onEvent?(.bandProblem, "The band's heart rate can't be read. \(error.map(describe) ?? "")")
+            report("The band's heart rate can't be read. \(error.map(describe) ?? "")")
             return
         }
         peripheral.setNotifyValue(true, for: characteristic)
@@ -319,7 +330,7 @@ extension HeartRateMonitor: CBPeripheralDelegate {
         error: (any Error)?
     ) {
         if let error {
-            onEvent?(.bandProblem, "The band refused to send its heart rate. \(describe(error))")
+            report("The band refused to send its heart rate. \(describe(error))")
         }
     }
 
@@ -331,7 +342,7 @@ extension HeartRateMonitor: CBPeripheralDelegate {
     /// Happens when the band changes what it offers, for example when sharing is turned on.
     func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
         guard isWanted, peripheral == band else { return }
-        onEvent?(.bandProblem, "The band changed what it offers, so subscribing again")
+        report("The band changed what it offers, so subscribing again")
         subscribe(to: peripheral)
     }
 }
