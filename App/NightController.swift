@@ -184,7 +184,9 @@ extension NightController {
         try? sound.play(.backup)
         Task {
             try? await Task.sleep(for: .seconds(3))
-            if record == nil { sound.stop() }
+            guard record == nil else { return }
+            sound.stop()
+            sound.prepare()
         }
     }
 
