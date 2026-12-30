@@ -1,0 +1,17 @@
+# Recorded nights are health data. They must never be committed.
+*.csv
+*.CSV
+
+# Made by XcodeGen, Xcode or the build
+App/Info.plist
+*.xcodeproj/
+*.ipa
+*.log
+.build/
+.swiftpm/
+build/
+DerivedData/
+
+# Left behind by the operating system
+.DS_Store
+Thumbs.db

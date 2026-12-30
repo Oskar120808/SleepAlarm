@@ -1,0 +1,3 @@
+# The files are edited on Windows and built on a Mac, so always store Unix line endings.
+* text=auto eol=lf
+*.png binary
