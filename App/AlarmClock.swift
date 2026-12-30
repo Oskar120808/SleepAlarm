@@ -72,7 +72,7 @@ enum AlarmClock {
 nonisolated struct WakeUpMetadata: AlarmMetadata {}
 
 /// Runs when somebody taps Stop on the alarm. This way the app also hears about it when it isn't running.
-nonisolated struct StopAlarmIntent: LiveActivityIntent {
+struct StopAlarmIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Stop the alarm"
     static let isDiscoverable = false
 

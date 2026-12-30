@@ -132,6 +132,8 @@ extension HeartRateMonitor {
         default:
             // The band has to be looked up again once Bluetooth is back.
             band = nil
+            searching?.cancel()
+            waiting?.cancel()
             status = state == .poweredOff ? .bluetoothOff : state == .unauthorized ? .notAllowed : .searching
         }
     }

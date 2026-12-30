@@ -55,7 +55,16 @@ If iloader says **Maximum certificates reached**, apps you installed with anothe
 
 1. If iOS says the developer isn't trusted, go to **Settings > General > VPN & Device Management**, tap your Apple ID and tap **Trust**.
 2. If iOS says Developer Mode is needed, turn it on as described in step 1 [above](#add-the-iphone-to-atvloadly).
-3. Open SleepAlarm and allow alarms when it asks.
+3. Open SleepAlarm and allow alarms, notifications and Bluetooth when it asks.
+
+## Connect the band
+
+The band only sends its heart rate to other apps if you allow it. You do this once:
+
+1. Open Google Health, go to **Connections** and tap your band.
+2. Tap **Share heart rate**, then **Get started**.
+3. Turn on **Always visible**.
+4. Open SleepAlarm with the band on your wrist. Your heart rate should appear within a few seconds.
 
 ## Renew it within 7 days
 
