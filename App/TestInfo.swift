@@ -64,7 +64,7 @@ extension NightPlan.Kind {
             [
                 "Set your normal alarm too. Don't rely on SleepAlarm yet.",
                 "Connect the charger, and switch on silent mode and your Sleep Focus.",
-                "Choose the latest time below. Set your normal alarm 5 minutes after it.",
+                "Choose the latest time below. Set your normal alarm 5 minutes after it. Two alarms in the same minute can silence each other.",
                 "Tap Start in bed and lock the phone.",
             ]
         case .restart:

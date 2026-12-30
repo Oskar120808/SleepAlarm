@@ -26,6 +26,19 @@ struct NightRecordTests {
         #expect(night.report().verdict == .passed)
     }
 
+    @Test("While the alarm rings, nothing else happens until somebody stops it")
+    func ringsUntilStopped() {
+        var night = Simulation(.quick(start: start))
+        night.sleeperStopsAlarmAfter = 20 * 60
+        night.run(until: night.record.plan.latest + 15 * 60)
+        #expect(night.record.isRinging)
+        #expect(night.record.backup == nil)
+
+        night.run(for: 10 * 60)
+        #expect(!night.record.isRinging)
+        #expect(night.record.ending == .rang)
+    }
+
     @Test("The old alarm is gone after the new one is set")
     func onlyOneAlarmIsLeft() throws {
         let plan = NightPlan.locked(start: start)

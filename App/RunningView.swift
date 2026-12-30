@@ -11,9 +11,9 @@ struct RunningView: View {
     var body: some View {
         NavigationStack {
             List {
-                if record.isBackupSounding {
+                if record.isRinging || record.isBackupSounding {
                     Section {
-                        Button(action: night.stopBackupSound) {
+                        Button(action: night.stopRinging) {
                             Text("Stop")
                                 .font(.largeTitle.bold())
                                 .frame(maxWidth: .infinity, minHeight: 120)
@@ -22,7 +22,9 @@ struct RunningView: View {
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                     } footer: {
-                        Text("Nothing was ringing, so SleepAlarm is making the noise itself.")
+                        if record.isBackupSounding {
+                            Text("Nothing was ringing, so SleepAlarm is making the noise itself.")
+                        }
                     }
                 }
 

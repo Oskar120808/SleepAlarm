@@ -29,12 +29,26 @@ jobs:
       - uses: actions/checkout@v7
       - run: swift test --package-path SleepCore
 
-  # Runs the real app with a made-up band and real alarms, on the newest iOS that GitHub has.
+  # Runs the real app with a made-up band and real alarms, on the oldest and the newest iOS worth checking.
+  # The tests wait for real alarms, so each one gets its own Mac.
   simulator:
-    runs-on: xcode-27
-    timeout-minutes: 45
+    name: iOS ${{ matrix.ios }}, ${{ matrix.test }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ios: ["26.5", "27.2"]
+        test: [testQuickTest, testBackupSound]
+        include:
+          - ios: "26.5"
+            runner: macos-26
+            xcode: "26.6"
+          - ios: "27.2"
+            runner: xcode-27
+            xcode: "27.2"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 
@@ -50,15 +64,17 @@ jobs:
           if ! xcodebuild test \
             -project SleepAlarm.xcodeproj \
             -scheme SleepAlarm \
-            -destination "platform=iOS Simulator,name=iPhone 17,OS=27.2" \
+            -destination "platform=iOS Simulator,name=iPhone 17,OS=${{ matrix.ios }}" \
+            -only-testing:SleepCoreTests \
+            -only-testing:SleepAlarmUITests/SleepAlarmUITests/${{ matrix.test }} \
             -resultBundlePath build/Tests.xcresult \
             > build/test.log 2>&1
           then
-            grep -E "error:|Test Case .*(passed|failed)" build/test.log | sort -u | head -50 || true
+            grep -E "error:|Test Case .*(passed|failed)|Test run with" build/test.log | sort -u | head -50 || true
             tail -30 build/test.log
             exit 1
           fi
-          grep -E "warning:|Test Case .*passed" build/test.log | sort -u | head -50 || true
+          grep -E "warning:|Test Case .*passed|Test run with" build/test.log | sort -u | head -50 || true
 
       - name: Collect the screenshots
         if: always()
@@ -67,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: simulator
+          name: iOS ${{ matrix.ios }} ${{ matrix.test }}
           path: |
             build/screenshots
             build/test.log

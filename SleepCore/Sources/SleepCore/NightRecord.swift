@@ -103,6 +103,8 @@ public struct NightRecord: Codable, Equatable, Sendable {
     /// When something has to ring.
     public var due: Date { alarm?.time ?? plan.latest }
 
+    public var isRinging: Bool { rangAt != nil && stoppedAt == nil }
+
     public var isBackupSounding: Bool {
         guard let backup else { return false }
         return backup.stoppedAt == nil

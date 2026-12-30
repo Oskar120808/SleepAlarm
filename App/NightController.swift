@@ -155,10 +155,16 @@ extension NightController {
     }
 
     /// The Stop button in the app or in the notification. Whoever taps it is awake.
-    func stopBackupSound() {
-        guard let record, record.isBackupSounding else { return }
-        self.record?.backupStopped(at: .now)
-        note(.backupStopped, "By hand")
+    func stopRinging() {
+        guard let record, record.isRinging || record.isBackupSounding else { return }
+        if record.isBackupSounding {
+            self.record?.backupStopped(at: .now)
+            note(.backupStopped, "By hand")
+        }
+        if record.isRinging {
+            self.record?.alarmWasStopped(at: .now)
+            note(.alarmStopped, "In the app")
+        }
         AlarmClock.cancelAll()
         save()
         step()

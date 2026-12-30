@@ -49,7 +49,7 @@ private nonisolated final class NotificationReceiver: NSObject, UNUserNotificati
         let action = response.actionIdentifier
         Task { @MainActor in
             if action == BackupNotification.stopAction {
-                NightController.shared.stopBackupSound()
+                NightController.shared.stopRinging()
             }
             completionHandler()
         }
