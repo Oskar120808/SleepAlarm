@@ -212,8 +212,8 @@ jobs:
           alarm_question="$(read_plist NSAlarmKitUsageDescription)"
           bluetooth_question="$(read_plist NSBluetoothAlwaysUsageDescription)"
           printf "Alarm question: %s\nBluetooth question: %s\n" "$alarm_question" "$bluetooth_question"
-          if grep -q "Made-up band" "$app/SleepAlarm"; then
-            echo "::error::The simulator's made-up band is part of the app"
+          if grep -qE "Made-up band|fakeNight" "$app/SleepAlarm"; then
+            echo "::error::The simulator's made-up band or night is part of the app"
             exit 1
           fi
 

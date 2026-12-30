@@ -12,8 +12,8 @@ This is a personal project. It isn't finished and isn't on the App Store, so don
 | Milestone | What it adds | State |
 |---|---|---|
 | 0 | An empty app that builds and installs | Done |
-| 1 | Live heart rate and a test mode for alarms in the background | Waiting for tests on the phone |
-| 2 | The full app | Not started |
+| 1 | Live heart rate and a test mode for alarms in the background | Quick test passed on the phone, the longer tests are still open |
+| 2 | The full app | Waiting for tests on the phone |
 | 3 | Sleep detection tuned with real nights | Not started |
 | 4 | Optional: the band vibrates at wake-up time | Not started |
 
@@ -25,7 +25,7 @@ The app needs iOS 26 or later. It has no server, account or analytics. Recorded 
 
 | Folder | What's in it |
 |---|---|
-| [SleepCore](SleepCore) | Decides what has to happen next. It doesn't know about iOS, so its tests can play a whole night in a moment. |
+| [SleepCore](SleepCore) | Works out when you fell asleep and what has to happen next. It doesn't know about iOS, so its tests can play a whole night in a moment. |
 | [App](App) | Talks to iOS: Bluetooth, alarms, sound, files and the screens. |
 | [UITests](UITests) | Runs the app in the simulator with a made-up band and real alarms. |
 

@@ -5,7 +5,7 @@ A native iPhone app for one person, not for the App Store. It uses a Fitbit Air'
 ## A night
 
 1. There are two settings: sleep length (default 8 hours) and the latest time the alarm may ring (default 04:30). Both can be changed on the start screen every night, and the app remembers the last choice.
-2. In bed you tap "Start night". That moment counts as your bedtime, and the app looks for the moment you fall asleep after it. The app checks that heart rate is arriving, alarms are allowed and the phone is charging, then sets an alarm for the latest time right away.
+2. In bed you tap "Start night". That moment counts as your bedtime, and the app looks for the moment you fall asleep after it. The app checks that heart rate is arriving, alarms are allowed and the phone is charging, then sets an alarm for the latest time right away. Only a missing permission for alarms stops the night from starting. Everything else is a warning, because the alarm at the latest time works anyway.
 3. It records heart rate with the phone locked and works out when you fell asleep.
 4. It moves the alarm to sleep start + sleep length, never later than the latest time.
 5. In the morning it shows the sleep start it found. You enter the one from Google Health, so the two can be compared.
@@ -25,7 +25,10 @@ Other developers found the following, so it has to be checked on the real band:
 - AlarmKit, alert only, so no widget extension is needed. The app asks for its permissions on first launch, while it's open.
 - To move the alarm: schedule a new one with a new ID, confirm it's in `AlarmManager.shared.alarms`, then cancel the old one. One alarm must always be set during a night.
 - AlarmKit alarms [can ring late](https://developer.apple.com/forums/thread/846063) when the phone has been asleep for hours. The heart rate stream keeps running until the alarm has rung, because it should keep waking the phone.
+- If iOS refuses the new alarm, the old one stays. The app tries again after 10 seconds, and every 5 minutes after the third attempt.
+- If the right time has already passed when the app finds out, the alarm moves to the next whole minute that's at least a minute away.
 - If the alarm isn't ringing 10 seconds after it's due, the app plays a loud sound itself (audio background mode, `AVAudioSession` `.playback` with `.mixWithOthers`).
+- If the alarm has been ringing for 2 minutes and nobody has stopped it, the app plays that sound too. iOS sometimes says that an alarm is ringing when it's silent.
 - If the band disconnects, the data is unclear or sleep never seems to start, the latest alarm stays.
 - Two alarms in the same minute [can silence each other](https://developer.apple.com/forums/thread/855535), also when one is from the Clock app. SleepAlarm can't see other alarms, so it has to say this.
 
@@ -38,11 +41,12 @@ Extra safety measures:
 
 ## Sleep detection
 
-- Baseline: the median heart rate from minute 2 to minute 10 after "Start night". It's compared with earlier nights in case sleep started during those minutes.
+- Baseline: the median heart rate from minute 2 to minute 10 after "Start night". It's compared with the median of the latest nights (at least 3, at most 14). If it's 8% or more away from that, the usual one counts: far below it, sleep probably started during those minutes, and far above it, you probably weren't lying still yet.
 - Asleep: the 5-minute median has been at least 8% below the baseline for 10 minutes. Sleep start is when those 10 minutes began.
-- False start: if heart rate is back at the baseline for 5 minutes within half an hour of detection, the app returns to the latest alarm and keeps looking. Waking up later in the night changes nothing.
-- Zeros and gaps are ignored.
-- These numbers are guesses, so they live in one config file.
+- The median at any moment uses the 2.5 minutes before and after it, so the app notices about 13 minutes after you fell asleep.
+- False start: if heart rate is back at the baseline (no more than 3% below it) for 5 minutes within half an hour of detection, the app returns to the latest alarm and keeps looking. Waking up later in the night changes nothing.
+- Zeros and gaps are ignored. After a gap of more than 15 minutes, the 10 or 5 minutes start again.
+- These numbers are guesses, so they live in [one config file](../SleepCore/Sources/SleepCore/Tuning.swift).
 
 ## Technical limits
 

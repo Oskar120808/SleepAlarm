@@ -55,7 +55,7 @@ If iloader says **Maximum certificates reached**, apps you installed with anothe
 
 1. If iOS says the developer isn't trusted, go to **Settings > General > VPN & Device Management**, tap your Apple ID and tap **Trust**.
 2. If iOS says Developer Mode is needed, turn it on as described in step 1 [above](#add-the-iphone-to-atvloadly).
-3. Open SleepAlarm and allow alarms, notifications and Bluetooth when it asks.
+3. Open SleepAlarm and allow alarms, Bluetooth and notifications when it asks.
 
 Two things can stop SleepAlarm from waking you, and it can't notice either of them:
 
