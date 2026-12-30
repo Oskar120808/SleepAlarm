@@ -40,6 +40,11 @@ final class SleepAlarmUITests: XCTestCase {
         checkResult(["Backup sound started"])
     }
 
+    override func tearDown() async throws {
+        // Shows what was on screen when a test failed.
+        screenshot("At the end")
+    }
+
     // MARK: Steps
 
     private func openApp() {

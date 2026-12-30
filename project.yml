@@ -76,6 +76,9 @@ schemes:
         SleepAlarm: all
         SleepAlarmUITests: [test]
     test:
+      # The simulators on GitHub are slow, and both of these make it worse. The tests take their own screenshots.
+      debugEnabled: false
+      captureScreenshotsAutomatically: false
       targets:
         - SleepAlarmUITests
         - package: SleepCore/SleepCoreTests

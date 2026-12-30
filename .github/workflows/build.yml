@@ -36,7 +36,12 @@ jobs:
     strategy: &each-test
       fail-fast: false
       matrix:
-        test: [testQuickTest, testBackupSound]
+        include:
+          - test: testQuickTest
+            only: -only-testing:SleepAlarmUITests/SleepAlarmUITests/testQuickTest
+          # This one is shorter, so it also runs the package's tests on iOS.
+          - test: testBackupSound
+            only: -only-testing:SleepAlarmUITests/SleepAlarmUITests/testBackupSound -only-testing:SleepCoreTests
     runs-on: macos-26-intel
     timeout-minutes: 40
     env:
@@ -44,6 +49,13 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps: &simulator-steps
       - uses: actions/checkout@v7
+
+      # A simulator is busy for minutes after it starts, so it does that while the app is being built.
+      - name: Start the simulator
+        run: |
+          id="$(xcrun simctl list devices "iOS $IOS" | grep -m 1 "iPhone 17 (" | grep -oE "[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}")"
+          xcrun simctl boot "$id"
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
 
       - &create-project
         name: Create the Xcode project
@@ -57,15 +69,43 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
-      - name: Test the app
+      - name: Build the app and its tests
         run: |
           mkdir -p build
-          if ! xcodebuild test \
+          if ! xcodebuild build-for-testing \
             -project SleepAlarm.xcodeproj \
             -scheme SleepAlarm \
-            -destination "platform=iOS Simulator,name=iPhone 17,OS=$IOS" \
-            -only-testing:SleepCoreTests \
-            -only-testing:SleepAlarmUITests/SleepAlarmUITests/${{ matrix.test }} \
+            -destination "id=$SIMULATOR" \
+            > build/build.log 2>&1
+          then
+            grep -E "error:" build/build.log | sort -u | head -50 || true
+            tail -30 build/build.log
+            exit 1
+          fi
+          grep -E "warning:" build/build.log | sort -u | head -50 || true
+
+      # The tests give up when the app takes a minute to open.
+      - name: Wait until the simulator opens apps quickly
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b
+          for _ in {1..40}; do
+            start=$SECONDS
+            result="failed after"
+            if xcrun simctl launch "$SIMULATOR" com.apple.Preferences; then result="took"; fi
+            seconds=$(( SECONDS - start ))
+            echo "$(date +%T) Opening Settings $result $seconds s. Load: $(sysctl -n vm.loadavg)"
+            xcrun simctl terminate "$SIMULATOR" com.apple.Preferences || true
+            if [[ "$result" == "took" ]] && (( seconds <= 4 )); then break; fi
+            sleep 10
+          done
+
+      - name: Test the app
+        run: |
+          if ! xcodebuild test-without-building \
+            -project SleepAlarm.xcodeproj \
+            -scheme SleepAlarm \
+            -destination "id=$SIMULATOR" \
+            ${{ matrix.only }} \
             -resultBundlePath build/Tests.xcresult \
             > build/test.log 2>&1
           then
@@ -87,7 +127,7 @@ jobs:
           name: iOS ${{ env.IOS }} ${{ matrix.test }}
           path: |
             build/screenshots
-            build/test.log
+            build/*.log
           if-no-files-found: ignore
 
   # The same tests on the newest iOS. It needs Apple silicon, so a release doesn't wait for this.
