@@ -47,12 +47,17 @@ enum AlarmClock {
             )
         )
 
-        for _ in 0..<5 {
-            if try await alarms().contains(where: { $0.id == alarm.id }) { return }
-            try await Task.sleep(for: .milliseconds(200))
+        do {
+            for _ in 0..<5 {
+                if try await alarms().contains(where: { $0.id == alarm.id }) { return }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            throw Failure.notListed
+        } catch {
+            // The app will try again with another alarm, and two in the same minute can silence each other.
+            try? await cancel(alarm.id)
+            throw error
         }
-        try? await cancel(alarm.id)
-        throw Failure.notListed
     }
 
     /// Every alarm of this app that iOS knows about.
