@@ -31,9 +31,11 @@ jobs:
 
   # Runs the real app with a made-up band and real alarms. The tests wait for those alarms, so each one gets its own Mac.
   # GitHub often has too few Apple silicon Macs and drops a job after 15 minutes without one, so this uses Intel.
+  # There's no iOS 27 here, because its simulator never asks for permission to set alarms:
+  # https://developer.apple.com/forums/thread/849449
   simulator:
     name: iOS 26.5, ${{ matrix.test }}
-    strategy: &each-test
+    strategy:
       fail-fast: false
       matrix:
         include:
@@ -47,7 +49,7 @@ jobs:
     env:
       IOS: "26.5"
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps: &simulator-steps
+    steps:
       - uses: actions/checkout@v7
 
       - name: Choose a simulator
@@ -138,17 +140,6 @@ jobs:
             build/screenshots
             build/*.log
           if-no-files-found: ignore
-
-  # The same tests on the newest iOS. It needs Apple silicon, so a release doesn't wait for this.
-  newest-ios:
-    name: iOS 27.2, ${{ matrix.test }}
-    strategy: *each-test
-    runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      IOS: "27.2"
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-    steps: *simulator-steps
 
   build:
     runs-on: macos-26-intel
