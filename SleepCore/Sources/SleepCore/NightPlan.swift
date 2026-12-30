@@ -130,7 +130,7 @@ extension NightPlan {
 
 extension Date {
     /// Alarms are set on whole minutes, so nobody has to wonder whether iOS ignores the seconds.
-    var roundedUpToMinute: Date {
+    public var roundedUpToMinute: Date {
         Date(timeIntervalSinceReferenceDate: (timeIntervalSinceReferenceDate / 60).rounded(.up) * 60)
     }
 }

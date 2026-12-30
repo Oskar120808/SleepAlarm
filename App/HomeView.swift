@@ -2,7 +2,7 @@ import AlarmKit
 import SleepCore
 import SwiftUI
 
-/// Shows the test that's running, or everything else.
+/// Shows the night or test that's running, or everything else.
 struct RootView: View {
     @Environment(NightController.self) private var night
     @Environment(\.scenePhase) private var scenePhase
@@ -15,6 +15,9 @@ struct RootView: View {
                 HomeView()
             }
         }
+        .tint(.orange)
+        // It's mostly used in a dark bedroom.
+        .preferredColorScheme(.dark)
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active: night.appOpened()
@@ -25,15 +28,42 @@ struct RootView: View {
     }
 }
 
+/// The settings for tonight, and what may be in the way.
 struct HomeView: View {
     @Environment(NightController.self) private var night
+    @AppStorage("sleepMinutes") private var sleepMinutes = 8 * 60
+    @AppStorage("latestHour") private var hour = 4
+    @AppStorage("latestMinute") private var minute = 30
+    @State private var now = Date.now
 
     var body: some View {
         @Bindable var night = night
+        let tonight = plan(startingAt: now)
+        let problems = night.problems(for: tonight, at: now)
+
         NavigationStack {
             List {
+                if let problem = night.problem {
+                    Section {
+                        Text(problem).foregroundStyle(.red)
+                    }
+                }
+
+                ProblemSection(problems: problems)
+
+                Section {
+                    Stepper(value: $sleepMinutes, in: 60...12 * 60, step: 15) {
+                        LabeledContent("Sleep length", value: duration(Double(sleepMinutes) * 60))
+                    }
+                    LatestTimePicker(hour: $hour, minute: $minute)
+                } header: {
+                    Text("Tonight")
+                } footer: {
+                    Text(explanation(of: tonight))
+                }
+
                 Section("Heart rate") {
-                    HeartRateRow()
+                    HeartRateRow(size: 34)
                     ForEach(night.band.otherDevices, id: \.identifier) { device in
                         Button("This is my band: \(device.name ?? "No name")") {
                             night.band.use(device)
@@ -43,38 +73,39 @@ struct HomeView: View {
 
                 PermissionSection()
 
-                Section {
-                    ForEach(NightPlan.Kind.tests, id: \.self) { kind in
-                        NavigationLink {
-                            TestView(kind: kind)
-                        } label: {
-                            TestRow(kind: kind, verdict: lastVerdict(of: kind))
-                        }
-                    }
-                } header: {
-                    Text("Tests")
-                } footer: {
-                    Text("Do them in this order. Keep using your normal alarm.")
-                }
-
-                if !night.results.isEmpty {
-                    Section("Results") {
-                        ForEach(night.results) { result in
+                if !nights.isEmpty {
+                    Section("Nights") {
+                        ForEach(nights) { result in
                             NavigationLink {
                                 ResultView(result: result)
                             } label: {
-                                ResultRow(result: result)
+                                NightRow(result: result)
                             }
                         }
                     }
                 }
 
-                Section("This build") {
+                Section {
+                    NavigationLink("Tests") { TestsView() }
                     LabeledContent("Version", value: "\(AppInfo.version) (\(AppInfo.build))")
-                    LabeledContent("iOS", value: AppInfo.iOSVersion)
                 }
             }
             .navigationTitle("SleepAlarm")
+            .safeAreaInset(edge: .bottom) {
+                StartButton(title: "Start night", isEnabled: !problems.contains(where: \.isBlocking)) {
+                    plan(startingAt: .now)
+                }
+                .buttonStyle(.glassProminent)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+            }
+        }
+        .task {
+            // The heart rate, the volume, the charger and the time that's left can change at any moment.
+            while !Task.isCancelled {
+                now = .now
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
         .sheet(item: $night.newResult) { result in
             NavigationStack {
@@ -85,11 +116,130 @@ struct HomeView: View {
                         }
                     }
             }
+            .onAppear { night.wasSeen(result) }
         }
     }
 
-    private func lastVerdict(of kind: NightPlan.Kind) -> NightReport.Verdict? {
-        night.results.first { $0.record.plan.kind == kind }?.report.verdict
+    private var nights: [FinishedNight] {
+        night.results.filter { $0.record.plan.kind == .sleep }
+    }
+
+    private func plan(startingAt start: Date) -> NightPlan {
+        .sleep(
+            start: start,
+            latest: Calendar.current.next(hour: hour, minute: minute, after: start),
+            length: Double(sleepMinutes) * 60
+        )
+    }
+
+    private func explanation(of plan: NightPlan) -> String {
+        let latest = plan.latest.formatted(date: .omitted, time: .shortened)
+        let timeLeft = plan.latest.timeIntervalSince(plan.start)
+        let length = plan.sleepLength ?? 0
+        guard timeLeft > length else {
+            return """
+                \(latest) is only \(duration(timeLeft)) away, so that's when the alarm rings. \
+                For \(duration(length)) of sleep, choose a later time.
+                """
+        }
+        return """
+            The alarm rings \(duration(length)) after you fall asleep, but never later than \(latest). \
+            That's in \(duration(timeLeft)).
+            """
+    }
+}
+
+/// Starts a night or a test.
+struct StartButton: View {
+    let title: String
+    let isEnabled: Bool
+    let plan: () -> NightPlan
+
+    @Environment(NightController.self) private var night
+
+    var body: some View {
+        Button {
+            Task { await night.start(plan()) }
+        } label: {
+            Text(night.isStarting ? "Starting…" : title)
+                .font(.title3.bold())
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 36)
+        }
+        .controlSize(.large)
+        .disabled(night.isStarting || !isEnabled)
+    }
+}
+
+/// What's wrong before a night or a test starts.
+struct ProblemSection: View {
+    let problems: [StartProblem]
+
+    var body: some View {
+        if !problems.isEmpty {
+            Section("Check this first") {
+                ForEach(problems) { problem in
+                    Label {
+                        Text(problem.text)
+                    } icon: {
+                        Image(systemName: problem.isBlocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(problem.isBlocking ? .red : .orange)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct LatestTimePicker: View {
+    @Binding var hour: Int
+    @Binding var minute: Int
+
+    var body: some View {
+        DatePicker("Latest time", selection: time, displayedComponents: .hourAndMinute)
+    }
+
+    private var time: Binding<Date> {
+        Binding {
+            Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: .now) ?? .now
+        } set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            hour = parts.hour ?? hour
+            minute = parts.minute ?? minute
+        }
+    }
+}
+
+private struct NightRow: View {
+    let result: FinishedNight
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(result.record.plan.start.formatted(.dateTime.weekday(.wide).day().month()))
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(comparison)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if result.report.verdict != .passed {
+                VerdictIcon(verdict: result.report.verdict)
+            }
+        }
+    }
+
+    private var summary: String {
+        let alarm = result.record.due.formatted(date: .omitted, time: .shortened)
+        guard let start = result.record.sleep?.start else { return "No sleep start found, alarm at \(alarm)" }
+        return "Asleep at \(start.formatted(date: .omitted, time: .shortened)), alarm at \(alarm)"
+    }
+
+    private var comparison: String {
+        guard result.googleSleepStart != nil else { return "Google Health's time is missing" }
+        return result.comparison(with: result.record.sleep?.start) ?? "Google Health's time is saved"
     }
 }
 
@@ -126,6 +276,8 @@ private struct PermissionSection: View {
 }
 
 struct HeartRateRow: View {
+    var size: CGFloat = 52
+
     @Environment(NightController.self) private var night
 
     var body: some View {
@@ -135,7 +287,7 @@ struct HeartRateRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(isReceiving ? "\(night.band.latest?.bpm ?? 0)" : "–")
-                        .font(.system(size: 52, weight: .semibold, design: .rounded))
+                        .font(.system(size: size, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                     Text("bpm")
                         .foregroundStyle(.secondary)
@@ -177,60 +329,5 @@ struct HeartRateRow: View {
             }
             return latest.isOffWrist ? "The band isn't on your wrist." : "Live from \(band.bandName ?? "the band")"
         }
-    }
-}
-
-private struct TestRow: View {
-    let kind: NightPlan.Kind
-    let verdict: NightReport.Verdict?
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(kind.title)
-                Text(kind.duration)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            if let verdict {
-                VerdictIcon(verdict: verdict)
-            }
-        }
-    }
-}
-
-private struct ResultRow: View {
-    let result: FinishedNight
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(result.record.plan.kind.title)
-                Text(result.record.plan.start.formatted(date: .abbreviated, time: .shortened))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            VerdictIcon(verdict: result.report.verdict)
-        }
-    }
-}
-
-struct VerdictIcon: View {
-    let verdict: NightReport.Verdict
-
-    var body: some View {
-        switch verdict {
-        case .passed: icon("checkmark.circle.fill", .green)
-        case .failed: icon("xmark.circle.fill", .red)
-        case .unclear: icon("questionmark.circle.fill", .orange)
-        }
-    }
-
-    private func icon(_ name: String, _ color: Color) -> some View {
-        Image(systemName: name)
-            .foregroundStyle(color)
-            .accessibilityLabel(verdict.title)
     }
 }

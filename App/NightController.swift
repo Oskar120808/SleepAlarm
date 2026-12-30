@@ -16,7 +16,7 @@ final class NightController {
     private(set) var record: NightRecord?
     private(set) var stats = RecordingStats(start: .now)
     private(set) var isStarting = false
-    /// Why a test couldn't start, or why something can't be saved.
+    /// Why a night or a test couldn't start, or why something can't be saved.
     private(set) var problem: String?
 
     private(set) var results: [FinishedNight] = []
@@ -26,6 +26,7 @@ final class NightController {
     private let files = NightFiles()
     private let sound = SoundPlayer()
     @ObservationIgnored private var log: NightLog?
+    @ObservationIgnored private var detector: SleepDetector?
     @ObservationIgnored private var stayAwake = StayAwake(start: .now)
     @ObservationIgnored private var soundProblem: String?
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -34,6 +35,8 @@ final class NightController {
 
     private let launchedAt = Date.now
     @ObservationIgnored private var wasOpened = false
+    @ObservationIgnored private var hasAskedForAlarms = false
+    private static let seenNightKey = "seenNight"
 
     @ObservationIgnored private var alarmWatch = AlarmWatch()
     @ObservationIgnored private var alarmProblem: String?
@@ -58,9 +61,17 @@ extension NightController {
         band.onReading = { [weak self] in self?.received($0) }
         band.onEvent = { [weak self] in self?.note($0, $1) }
 
+        #if targetEnvironment(simulator)
+        FakeNight.prepareIfWanted(files)
+        #endif
+
         results = files.finishedNights()
         if let saved = files.runningNight() {
             resume(saved)
+        } else if let last = results.first, last.record.plan.kind == .sleep,
+                  last.id != UserDefaults.standard.string(forKey: Self.seenNightKey) {
+            // iOS may have closed the app after the alarm, before anybody looked.
+            newResult = last
         }
     }
 
@@ -75,20 +86,33 @@ extension NightController {
                 save()
             }
         }
-        // An alarm without a night is a leftover.
-        if record == nil, !isStarting, !files.hasRunningNight {
-            cancelAllAlarms()
+        if record == nil, !isStarting {
+            // For the check of the media volume.
+            sound.prepare()
+            // An alarm without a night is a leftover.
+            if !files.hasRunningNight {
+                cancelAllAlarms()
+            }
         }
 
+        // The band must never have to wait for an answer that has nothing to do with it.
+        if hasAskedForAlarms {
+            band.start()
+        }
         // Each question makes the app briefly inactive, so this can be called again before the last answer.
         guard questions == nil else { return }
         questions = Task {
-            await permissions.askIfNeeded()
-            questions = nil
+            await permissions.askForAlarms()
+            hasAskedForAlarms = true
             if UIApplication.shared.applicationState != .background {
                 // This is what asks for Bluetooth the first time.
                 band.start()
             }
+            while band.isWaitingForPermission {
+                try? await Task.sleep(for: .seconds(0.5))
+            }
+            await permissions.askForNotifications()
+            questions = nil
         }
     }
 
@@ -105,8 +129,10 @@ extension NightController {
 
     /// Carries on with a night after iOS closed the app.
     private func resume(_ saved: NightRecord) {
+        let readings = files.readings(of: saved.fileName)
         record = saved
-        stats = RecordingStats(start: saved.plan.start, readings: files.readings(of: saved.fileName))
+        stats = RecordingStats(start: saved.plan.start, readings: readings)
+        detector = newDetector(for: saved.plan, readings: readings)
         stayAwake = StayAwake(start: .now)
         openLog(saved.fileName)
         record?.appRelaunched(at: Moment(time: .now, phone: phone))
@@ -138,15 +164,18 @@ extension NightController {
             try files.saveRunning(new)
         } catch {
             cancelAllAlarms()
-            problem = "The test couldn't start. \(describe(error))"
+            problem = "\(plan.kind == .sleep ? "The night" : "The test") couldn't start. \(describe(error))"
             return
         }
 
         record = new
         stats = RecordingStats(start: plan.start)
+        detector = newDetector(for: plan)
         stayAwake = StayAwake(start: .now)
         openLog(new.fileName)
-        note(.started, [plan.kind.rawValue, AppInfo.summary, AppInfo.power, sound.summary, "band \(band.summary)"].joined(separator: "; "))
+        let settings = plan.sleepLength.map { "sleep length \(duration($0)), latest \(clock(plan.latest))" }
+        let details = [plan.kind.rawValue, settings, AppInfo.summary, AppInfo.power, sound.summary, "band \(band.summary)"]
+        note(.started, details.compactMap { $0 }.joined(separator: "; "))
         note(.alarmSet, new.alarm.map { "Due at \(clock($0.time))" } ?? "No alarm, on purpose")
         band.start()
         startTicking()
@@ -194,6 +223,29 @@ extension NightController {
         }
     }
 
+    /// The result is on screen, so it doesn't have to come up again at the next start.
+    func wasSeen(_ night: FinishedNight) {
+        UserDefaults.standard.set(night.id, forKey: Self.seenNightKey)
+    }
+
+    /// Also goes into the recording, so that has everything that's needed to improve the detection.
+    func setGoogleSleepStart(_ time: Date, of night: FinishedNight) {
+        guard let index = results.firstIndex(where: { $0.id == night.id }) else { return }
+        results[index].googleSleepStart = time
+        let detail = time.formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .autoupdatingCurrent))
+        do {
+            try files.save(results[index])
+            try files.log(night.record.fileName)
+                .append(LogEntry(time: .now, phone: phone, content: .event(.googleSleepStart, detail: detail)))
+        } catch {
+            problem = "The time couldn't be saved. \(describe(error))"
+        }
+    }
+
+    func detectSleep(in night: FinishedNight) async -> SleepDetector {
+        await NightFiles.detectSleep(in: url(of: night), from: night.record.plan.start, to: night.record.endedAt ?? .now)
+    }
+
     func url(of night: FinishedNight) -> URL {
         files.url(of: night.record.fileName)
     }
@@ -219,6 +271,7 @@ extension NightController {
     private func received(_ reading: HeartRateReading) {
         guard record != nil else { return }
         stats.add(reading)
+        detector?.add(reading)
         stayAwake.readingArrived(at: reading.time)
         append(LogEntry(time: reading.time, phone: phone, content: .heartRate(reading.bpm)))
         step()
@@ -226,6 +279,7 @@ extension NightController {
 
     /// Runs about once a second, with every reading, and when iOS has said something about the alarm.
     private func step() {
+        updateSleep()
         // One thing can lead to the next. The limit only makes sure that a mistake can't go on forever.
         for _ in 0..<10 {
             guard
@@ -238,6 +292,34 @@ extension NightController {
         guard record != nil else { return }
         updateSound()
         band.reconnectIfSilent()
+    }
+
+    /// The tests don't look for sleep.
+    private func newDetector(for plan: NightPlan, readings: [HeartRateReading] = []) -> SleepDetector? {
+        guard plan.sleepLength != nil else { return nil }
+        let earlier = results.compactMap { $0.record.sleep?.baseline }
+        return SleepDetector(start: plan.start, usualBaseline: Baseline.usual(in: earlier), readings: readings)
+    }
+
+    /// Takes over what the heart rate says about falling asleep. The alarm follows from that.
+    private func updateSleep() {
+        guard let record, record.rangAt == nil, detector != nil else { return }
+        detector?.update(at: .now)
+        guard let new = detector?.findings, new != record.sleep else { return }
+
+        let old = record.sleep ?? SleepFindings()
+        self.record?.sleepFindingsChanged(to: new)
+        if let baseline = new.baseline, old.baseline == nil {
+            let usual = baseline.usual.map { ", usually \(bpm($0))" } ?? ""
+            note(.baseline, "\(bpm(baseline.tonight)) tonight\(usual). Asleep at \(bpm(baseline.asleepBelow)) or less")
+        }
+        if new.falseStarts.count > old.falseStarts.count, let wrong = new.falseStarts.last {
+            note(.falseStart, "Awake again, so not asleep since \(clock(wrong))")
+        }
+        if let start = new.start, start != old.start {
+            note(.fellAsleep, "Asleep since \(clock(start))")
+        }
+        save()
     }
 
     /// What iOS says about the alarm, or `nil` while it's still thinking. When it answers, `step()` runs again.
@@ -307,7 +389,7 @@ extension NightController {
         case .startBackup(let reason):
             record?.backupStarted(reason, at: Moment(time: now, phone: phone))
             note(.backupStarted, "\(reason.rawValue); \(sound.summary)")
-            BackupNotification.show()
+            BackupNotification.show(reason)
         case .stopBackup:
             record?.backupStopped(at: now)
             note(.backupStopped)
@@ -346,6 +428,7 @@ extension NightController {
         results.insert(result, at: 0)
         newResult = result
         record = nil
+        detector = nil
         log = nil
         if phone != .open {
             band.stop()
@@ -486,37 +569,38 @@ extension NightController {
     }
 }
 
-// MARK: - Before a test starts
+// MARK: - Before a night or a test starts
 
 struct StartProblem: Identifiable {
     let text: String
-    /// Without this, the test makes no sense.
+    /// With this, it makes no sense to start.
     let isBlocking: Bool
 
     var id: String { text }
 }
 
 extension NightController {
-    func prepareSoundCheck() {
-        guard record == nil else { return }
-        sound.prepare()
-    }
-
-    func problems(for kind: NightPlan.Kind, at now: Date) -> [StartProblem] {
+    func problems(for plan: NightPlan, at now: Date) -> [StartProblem] {
         var problems = [StartProblem]()
         func add(_ text: String, isBlocking: Bool = false) {
             problems.append(StartProblem(text: text, isBlocking: isBlocking))
         }
 
-        if kind != .backup {
+        if plan.setsAlarm {
             if permissions.alarms != .authorized {
-                add("SleepAlarm isn't allowed to set alarms. The start screen has a button for that.", isBlocking: true)
+                add("SleepAlarm isn't allowed to set alarms.", isBlocking: true)
             }
+            // A real night still has an alarm at the latest time, so that's better than nothing.
+            let isNight = plan.kind == .sleep
+            let consequence = isNight ? " Without it, the alarm rings at your latest time." : ""
             if !band.isReceiving(at: now) {
-                add("No heart rate is arriving. The start screen says what's wrong.", isBlocking: true)
+                add("No heart rate is arriving.\(consequence)", isBlocking: !isNight)
             } else if band.latest?.isOffWrist == true {
-                add("The band isn't on your wrist.", isBlocking: true)
+                add("The band isn't on your wrist.\(consequence)", isBlocking: !isNight)
             }
+        }
+        if plan.kind == .sleep, plan.latest.timeIntervalSince(now) > Tuning.longestUsualNight {
+            add("Your latest time is \(duration(plan.latest.timeIntervalSince(now))) away. Is that right?")
         }
         if sound.volume < Tuning.quietVolume {
             let volume = sound.volume.formatted(.percent.precision(.fractionLength(0)))
@@ -528,7 +612,7 @@ extension NightController {
         if permissions.notifications != .authorized {
             add("Notifications are off, so you can't stop the backup sound from the Lock Screen.")
         }
-        if kind == .night {
+        if plan.kind.isWholeNight {
             if UIDevice.current.batteryState == .unplugged {
                 add("The phone isn't charging.")
             }

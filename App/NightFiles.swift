@@ -2,9 +2,14 @@ import Foundation
 import SleepCore
 
 /// A test or night that's over.
+///
+/// Anything that's added here or in `NightRecord` has to be optional. Otherwise nights saved by older versions
+/// can't be read any more.
 nonisolated struct FinishedNight: Codable, Identifiable {
     let record: NightRecord
     let stats: RecordingStats
+    /// When you fell asleep according to Google Health. Entered by hand.
+    var googleSleepStart: Date?
 
     var id: String { record.fileName }
     var report: NightReport { NightReport(record: record, stats: stats, clock: clock) }
@@ -47,6 +52,10 @@ struct NightFiles {
     func finish(_ night: FinishedNight) throws {
         // Remove the running night in any case. Otherwise the app would carry on with it at the next start.
         defer { try? FileManager.default.removeItem(at: running) }
+        try save(night)
+    }
+
+    func save(_ night: FinishedNight) throws {
         let file = results.appending(path: night.id).appendingPathExtension("json")
         try JSONEncoder().encode(night).write(to: file, options: Self.writing)
     }
@@ -89,6 +98,16 @@ struct NightFiles {
 
     private func text(of fileName: String) -> String {
         (try? String(contentsOf: url(of: fileName), encoding: .utf8)) ?? ""
+    }
+
+    /// Looks for the sleep start in a finished recording. A whole night takes a moment to read, so this
+    /// doesn't happen on the main thread.
+    @concurrent
+    nonisolated static func detectSleep(in recording: URL, from start: Date, to end: Date) async -> SleepDetector {
+        let text = (try? String(contentsOf: recording, encoding: .utf8)) ?? ""
+        var detector = SleepDetector(start: start, readings: LogEntry.entries(inCSV: text).compactMap(\.reading))
+        detector.update(at: end)
+        return detector
     }
 }
 

@@ -88,6 +88,11 @@ final class HeartRateMonitor: NSObject {
         #endif
     }
 
+    /// iOS is showing its question about Bluetooth. It does that when the app uses Bluetooth for the first time.
+    var isWaitingForPermission: Bool {
+        isWanted && central != nil && CBManager.authorization == .notDetermined
+    }
+
     func isReceiving(at now: Date) -> Bool {
         guard let latest else { return false }
         return now.timeIntervalSince(latest.time) < Tuning.silentAudioAfter

@@ -11,7 +11,7 @@ struct TestView: View {
     @State private var now = Date.now
 
     var body: some View {
-        let problems = night.problems(for: kind, at: now)
+        let problems = night.problems(for: plan, at: now)
         List {
             Section {
                 Text(kind.purpose)
@@ -46,32 +46,13 @@ struct TestView: View {
                 }
             }
 
-            if !problems.isEmpty {
-                Section("Check this first") {
-                    ForEach(problems) { problem in
-                        Label {
-                            Text(problem.text)
-                        } icon: {
-                            Image(systemName: problem.isBlocking ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(problem.isBlocking ? .red : .orange)
-                        }
-                    }
-                }
-            }
+            ProblemSection(problems: problems)
 
             Section {
-                Button {
-                    Task { await night.start(plan) }
-                } label: {
-                    Text(night.isStarting ? "Starting…" : "Start")
-                        .bold()
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(night.isStarting || problems.contains(where: \.isBlocking))
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                StartButton(title: "Start", isEnabled: !problems.contains(where: \.isBlocking)) { plan }
+                    .buttonStyle(.borderedProminent)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
             } footer: {
                 if let problem = night.problem {
                     Text(problem).foregroundStyle(.red)
@@ -81,7 +62,6 @@ struct TestView: View {
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            night.prepareSoundCheck()
             // The heart rate, the volume and the charger can change at any time.
             while !Task.isCancelled {
                 now = .now
@@ -111,24 +91,5 @@ struct TestView: View {
             SleepAlarm sets an alarm for \(plan.latest.formatted(time)). At \(replacement.at.formatted(time)) it replaces it with one \
             for \(replacement.newTime.formatted(time)), so that's when it should ring.
             """
-    }
-}
-
-private struct LatestTimePicker: View {
-    @Binding var hour: Int
-    @Binding var minute: Int
-
-    var body: some View {
-        DatePicker("Latest time", selection: time, displayedComponents: .hourAndMinute)
-    }
-
-    private var time: Binding<Date> {
-        Binding {
-            Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: .now) ?? .now
-        } set: { date in
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-            hour = parts.hour ?? hour
-            minute = parts.minute ?? minute
-        }
     }
 }

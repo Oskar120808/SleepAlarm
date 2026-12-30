@@ -1,7 +1,7 @@
 import SleepCore
 import SwiftUI
 
-/// On screen while a test or a night is running.
+/// On screen while a night or a test is running.
 struct RunningView: View {
     let record: NightRecord
 
@@ -16,6 +16,7 @@ struct RunningView: View {
                         Button(action: night.stopRinging) {
                             Text("Stop")
                                 .font(.largeTitle.bold())
+                                .foregroundStyle(.black)
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         }
                         .buttonStyle(.borderedProminent)
@@ -23,7 +24,11 @@ struct RunningView: View {
                         .listRowInsets(EdgeInsets())
                     } footer: {
                         if record.isBackupSounding {
-                            Text("Nothing was ringing, so SleepAlarm is making the noise itself.")
+                            Text(
+                                record.backup?.reason == .ignored
+                                    ? "Nobody stopped the alarm for 2 minutes, so SleepAlarm is making noise too."
+                                    : "Nothing was ringing, so SleepAlarm is making the noise itself."
+                            )
                         }
                     }
                 } else {
@@ -32,18 +37,10 @@ struct RunningView: View {
                     }
                 }
 
-                Section("What happens") {
-                    ForEach(record.steps) { step in
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: step.isDone ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(step.isDone ? .green : .secondary)
-                                .accessibilityLabel(step.isDone ? "Done" : "Not yet")
-                            Text(step.text)
-                            Spacer()
-                            Text(step.time.formatted(date: .omitted, time: .shortened))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                if isNight {
+                    AlarmSection(record: record)
+                } else {
+                    StepSection(steps: record.steps)
                 }
 
                 Section("Heart rate") {
@@ -59,13 +56,71 @@ struct RunningView: View {
                 }
 
                 Section {
-                    Button("End this test", role: .destructive) { isAskingToEnd = true }
-                        .confirmationDialog("End this test?", isPresented: $isAskingToEnd, titleVisibility: .visible) {
+                    Button(isNight ? "End the night" : "End this test", role: .destructive) { isAskingToEnd = true }
+                        .confirmationDialog(
+                            isNight ? "End the night?" : "End this test?",
+                            isPresented: $isAskingToEnd,
+                            titleVisibility: .visible
+                        ) {
                             Button("End it and cancel the alarm", role: .destructive, action: night.endByHand)
                         }
                 }
             }
-            .navigationTitle(record.plan.kind.title)
+            .navigationTitle(isNight ? "Good night" : record.plan.kind.title)
+        }
+    }
+
+    private var isNight: Bool { record.plan.kind == .sleep }
+}
+
+/// When the alarm rings tonight, and why then.
+private struct AlarmSection: View {
+    let record: NightRecord
+
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Alarm")
+                    .foregroundStyle(.secondary)
+                Text(record.due.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 64, weight: .semibold, design: .rounded))
+                Text(explanation)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var explanation: String {
+        let length = duration(record.plan.sleepLength ?? 0)
+        guard let start = record.sleep?.start else {
+            return "That's your latest time. Once you're asleep, the alarm moves to \(length) later, if that's earlier than this."
+        }
+        let asleep = "You fell asleep at \(start.formatted(date: .omitted, time: .shortened))."
+        return record.due < record.plan.latest
+            ? "\(asleep) This is \(length) later."
+            : "\(asleep) \(length) later would be after your latest time."
+    }
+}
+
+/// What a test does, step by step.
+private struct StepSection: View {
+    let steps: [RunningStep]
+
+    var body: some View {
+        Section("What happens") {
+            ForEach(steps) { step in
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: step.isDone ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(step.isDone ? .green : .secondary)
+                        .accessibilityLabel(step.isDone ? "Done" : "Not yet")
+                    Text(step.text)
+                    Spacer()
+                    Text(step.time.formatted(date: .omitted, time: .shortened))
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 }
@@ -94,7 +149,8 @@ extension NightRecord {
         }
         var ringsAt = plan.latest
         if let replacement = plan.replacement {
-            if replaceFailures.count < Tuning.replaceAttempts {
+            // If that keeps failing, the first alarm stays.
+            if replaced != nil || replaceFailures.count < Tuning.replaceAttempts {
                 ringsAt = replacement.newTime
             }
             let newTime = replacement.newTime.formatted(date: .omitted, time: .shortened)

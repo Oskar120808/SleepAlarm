@@ -39,6 +39,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - test: testNight
+            only: -only-testing:SleepAlarmUITests/SleepAlarmUITests/testNight
           - test: testQuickTest
             only: -only-testing:SleepAlarmUITests/SleepAlarmUITests/testQuickTest
           # This one is shorter, so it also runs the package's tests on iOS.
@@ -205,6 +207,7 @@ jobs:
           expect "Processor" "$(lipo -archs "$app/SleepAlarm")" "arm64"
           expect "Background mode 1" "$(read_plist UIBackgroundModes:0)" "audio"
           expect "Background mode 2" "$(read_plist UIBackgroundModes:1)" "bluetooth-central"
+          expect "Icon" "$(read_plist CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" "AppIcon"
           # Without these texts iOS never asks for permission.
           alarm_question="$(read_plist NSAlarmKitUsageDescription)"
           bluetooth_question="$(read_plist NSBluetoothAlwaysUsageDescription)"

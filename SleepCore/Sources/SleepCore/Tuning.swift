@@ -35,6 +35,8 @@ public enum Tuning {
     public static let longestIgnoredGap: TimeInterval = 15 * 60
     /// Nothing after this counts.
     public static let longestNight: TimeInterval = 24 * 60 * 60
+    /// If the latest time is further away than this, the app asks whether that's right.
+    public static let longestUsualNight: TimeInterval = 14 * 60 * 60
 
     // MARK: Staying awake
 

@@ -1,3 +1,4 @@
+import SleepCore
 import UserNotifications
 
 /// The notification that comes with the backup sound, so it can be stopped from the Lock Screen.
@@ -16,10 +17,12 @@ enum BackupNotification {
         center.delegate = receiver
     }
 
-    static func show() {
+    static func show(_ reason: NightRecord.BackupReason) {
         let content = UNMutableNotificationContent()
         content.title = "Time to wake up"
-        content.body = "The alarm isn't ringing, so SleepAlarm plays its own sound. Hold this to stop it."
+        content.body = reason == .ignored
+            ? "Nobody has stopped the alarm, so SleepAlarm plays its own sound too. Hold this to stop both."
+            : "The alarm isn't ringing, so SleepAlarm plays its own sound. Hold this to stop it."
         content.categoryIdentifier = id
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

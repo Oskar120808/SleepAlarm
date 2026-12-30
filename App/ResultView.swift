@@ -1,17 +1,32 @@
 import SleepCore
 import SwiftUI
 
-/// What a finished test showed.
+/// What a finished night or test showed.
 struct ResultView: View {
-    let result: FinishedNight
+    private let given: FinishedNight
 
     @Environment(NightController.self) private var night
     @State private var events: [LogEntry] = []
+    @State private var recording: SleepDetector?
     @State private var wasCopied = false
 
+    init(result: FinishedNight) {
+        given = result
+    }
+
+    /// Up to date, also after the time from Google Health was entered.
+    private var result: FinishedNight {
+        night.results.first { $0.id == given.id } ?? given
+    }
+
     var body: some View {
+        let result = result
         let report = result.report
         List {
+            if result.record.plan.kind.isWholeNight {
+                SleepSections(result: result, recording: recording)
+            }
+
             Section {
                 HStack {
                     VerdictIcon(verdict: report.verdict)
@@ -50,7 +65,7 @@ struct ResultView: View {
                     Label("Share the recording", systemImage: "square.and.arrow.up")
                 }
             } footer: {
-                Text("The copied result has no heart rates in it. The recording does.")
+                Text("The recording has every heart rate in it. The copied result only has a few.")
             }
 
             Section("What happened") {
@@ -63,14 +78,28 @@ struct ResultView: View {
         }
         .navigationTitle(result.record.plan.kind.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { events = night.events(of: result) }
+        .task {
+            events = night.events(of: result)
+            if result.record.plan.kind.isWholeNight {
+                recording = await night.detectSleep(in: result)
+            }
+        }
     }
 
     /// Text to paste into a chat.
     private func summary(_ report: NightReport) -> String {
         let checks = report.checks.map { "\($0.verdict.title): \($0.title). \($0.detail)" }
-        return (["\(result.record.plan.kind.title): \(report.verdict.title)"] + checks + [""] + events.map(line))
+        return (["\(result.record.plan.kind.title): \(report.verdict.title)"] + sleepSummary + checks + [""] + events.map(line))
             .joined(separator: "\n")
+    }
+
+    private var sleepSummary: [String] {
+        guard result.record.plan.kind.isWholeNight else { return [] }
+        let found = (result.record.sleep ?? recording?.findings)?.start
+        return [
+            "Asleep according to SleepAlarm: \(found.map(clock) ?? "not found")",
+            "Asleep according to Google Health: \(result.googleSleepStart.map(clock) ?? "not entered")",
+        ]
     }
 
     private func line(_ entry: LogEntry) -> String {

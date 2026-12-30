@@ -9,9 +9,9 @@ final class Permissions {
     private(set) var notifications = UNAuthorizationStatus.notDetermined
     private(set) var errorText: String?
 
-    /// Asks everything that hasn't been answered yet, one question at a time.
-    /// Only call this while the app is open: iOS can't show the questions in the background.
-    func askIfNeeded() async {
+    /// Asks if that hasn't been answered yet. Only call this while the app is open: iOS can't show the question
+    /// in the background.
+    func askForAlarms() async {
         alarms = await AlarmClock.authorizationState()
         if alarms == .notDetermined {
             do {
@@ -21,7 +21,9 @@ final class Permissions {
                 errorText = describe(error)
             }
         }
+    }
 
+    func askForNotifications() async {
         let center = UNUserNotificationCenter.current()
         notifications = await center.notificationSettings().authorizationStatus
         if notifications == .notDetermined {

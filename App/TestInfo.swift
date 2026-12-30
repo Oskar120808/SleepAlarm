@@ -102,6 +102,21 @@ nonisolated func clock(_ date: Date) -> String {
     date.formatted(date: .omitted, time: .standard)
 }
 
+/// A length of time in hours and minutes, such as 7 h 30 min.
+nonisolated func duration(_ time: TimeInterval) -> String {
+    let minutes = Int(time / 60)
+    switch (minutes / 60, minutes % 60) {
+    case (0, let minutes): return "\(minutes) min"
+    case (let hours, 0): return "\(hours) h"
+    case (let hours, let minutes): return "\(hours) h \(minutes) min"
+    }
+}
+
+/// A heart rate without decimals.
+nonisolated func bpm(_ value: Double) -> String {
+    value.formatted(.number.precision(.fractionLength(0)).rounded(rule: .down))
+}
+
 /// An error in plain words, followed by its technical name so it can be looked up.
 nonisolated func describe(_ error: any Error) -> String {
     "\(error.localizedDescription) [\(error)]"

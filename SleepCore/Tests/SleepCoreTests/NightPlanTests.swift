@@ -90,10 +90,11 @@ struct NightPlanTests {
     func sleep() {
         let start = date(2027, 1, 15, 22, 0)
         let latest = date(2027, 1, 16, 4, 30)
-        let plan = NightPlan.sleep(start: start, latest: latest, length: 8 * 3600)
+        let length: TimeInterval = 8 * 3600
+        let plan = NightPlan.sleep(start: start, latest: latest, length: length)
         #expect(plan.kind.isWholeNight)
         #expect(plan.latest == latest)
-        #expect(plan.sleepLength == 8 * 3600)
+        #expect(plan.sleepLength == length)
         #expect(plan.setsAlarm)
         #expect(plan.replacement == nil)
         #expect(!NightPlan.Kind.tests.contains(.sleep))
