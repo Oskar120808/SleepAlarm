@@ -115,7 +115,14 @@ private struct GoogleHealthSection: View {
         } header: {
             Text("Google Health")
         } footer: {
-            Text("Open your sleep in Google Health and enter the time you fell asleep, so the two can be compared.")
+            // Google counts the time it took you to fall asleep as part of the night:
+            // https://support.google.com/googlehealth/answer/14236712
+            Text(
+                """
+                In Google Health, tap Sleep duration on the Today tab and hold your finger on the graph. \
+                If it begins with Awake, enter the time when that ends.
+                """
+            )
         }
     }
 

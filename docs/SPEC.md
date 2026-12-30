@@ -8,7 +8,7 @@ A native iPhone app for one person, not for the App Store. It uses a Fitbit Air'
 2. In bed you tap "Start night". That moment counts as your bedtime, and the app looks for the moment you fall asleep after it. The app checks that heart rate is arriving, alarms are allowed and the phone is charging, then sets an alarm for the latest time right away. Only a missing permission for alarms stops the night from starting. Everything else is a warning, because the alarm at the latest time works anyway.
 3. It records heart rate with the phone locked and works out when you fell asleep.
 4. It moves the alarm to sleep start + sleep length, never later than the latest time.
-5. In the morning it shows the sleep start it found. You enter the one from Google Health, so the two can be compared.
+5. In the morning it shows the sleep start it found. You enter the one from Google Health, so the two can be compared. Google's graph [includes the time it took you to fall asleep](https://support.google.com/googlehealth/answer/14236712), so what counts is when its first awake part ends.
 
 ## The band
 
@@ -41,7 +41,7 @@ Extra safety measures:
 
 ## Sleep detection
 
-- Baseline: the median heart rate from minute 2 to minute 10 after "Start night". It's compared with the median of the latest nights (at least 3, at most 14). If it's 8% or more away from that, the usual one counts: far below it, sleep probably started during those minutes, and far above it, you probably weren't lying still yet.
+- Baseline: the median heart rate from minute 2 to minute 10 after "Start night". It's compared with the median of the latest nights (at least 3, at most 14, each at least 3 hours long). If it's 8% or more away from that, the usual one counts: far below it, sleep probably started during those minutes, and far above it, you probably weren't lying still yet.
 - Asleep: the 5-minute median has been at least 8% below the baseline for 10 minutes. Sleep start is when those 10 minutes began.
 - The median at any moment uses the 2.5 minutes before and after it, so the app notices about 13 minutes after you fell asleep.
 - False start: if heart rate is back at the baseline (no more than 3% below it) for 5 minutes within half an hour of detection, the app returns to the latest alarm and keeps looking. Waking up later in the night changes nothing.

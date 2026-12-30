@@ -20,6 +20,8 @@ public enum Tuning {
     /// The usual baseline comes from the latest nights: at least this many, and at most.
     public static let fewestUsualNights = 3
     public static let mostUsualNights = 14
+    /// Shorter nights don't count for that.
+    public static let shortestUsualNight: TimeInterval = 3 * 60 * 60
 
     /// The heart rate at any moment is the median of this much time, half of it before and half after.
     public static let medianWindow: TimeInterval = 5 * 60

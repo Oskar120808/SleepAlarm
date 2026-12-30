@@ -30,9 +30,14 @@ public struct Baseline: Codable, Equatable, Sendable {
     /// At or above this, you're probably awake.
     public var awakeAbove: Double { bpm * (1 - Tuning.awakeDrop) }
 
-    /// - Parameter nights: The baselines of earlier nights, the latest one first.
-    public static func usual(in nights: [Baseline]) -> Double? {
-        let recent = nights.prefix(Tuning.mostUsualNights).map(\.tonight)
+    /// Short nights don't count, because a nap or a test during the day says little about lying in bed.
+    ///
+    /// - Parameter nights: Earlier nights, the latest one first.
+    public static func usual(in nights: [NightRecord]) -> Double? {
+        let recent = nights
+            .filter { ($0.length ?? 0) >= Tuning.shortestUsualNight }
+            .compactMap { $0.sleep?.baseline?.tonight }
+            .prefix(Tuning.mostUsualNights)
         return recent.count >= Tuning.fewestUsualNights ? recent.median : nil
     }
 }

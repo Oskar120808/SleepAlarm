@@ -297,8 +297,8 @@ extension NightController {
     /// The tests don't look for sleep.
     private func newDetector(for plan: NightPlan, readings: [HeartRateReading] = []) -> SleepDetector? {
         guard plan.sleepLength != nil else { return nil }
-        let earlier = results.compactMap { $0.record.sleep?.baseline }
-        return SleepDetector(start: plan.start, usualBaseline: Baseline.usual(in: earlier), readings: readings)
+        let usualBaseline = Baseline.usual(in: results.map(\.record))
+        return SleepDetector(start: plan.start, usualBaseline: usualBaseline, readings: readings)
     }
 
     /// Takes over what the heart rate says about falling asleep. The alarm follows from that.

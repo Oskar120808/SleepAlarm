@@ -109,6 +109,9 @@ public struct NightRecord: Codable, Equatable, Sendable {
     /// When something has to ring.
     public var due: Date { alarm?.time ?? plan.latest }
 
+    /// How long it lasted. `nil` while it's still running.
+    public var length: TimeInterval? { endedAt?.timeIntervalSince(plan.start) }
+
     public var isRinging: Bool { rangAt != nil && stoppedAt == nil }
 
     public var isBackupSounding: Bool {

@@ -194,14 +194,31 @@ struct SleepNightTests {
 
     @Test("The usual baseline needs 3 nights and forgets old ones")
     func usualBaseline() {
-        let nights = [60, 64, 61].map { Baseline(tonight: $0) }
+        let nights = [60, 64, 61].map { finishedNight(baseline: $0) }
         #expect(Baseline.usual(in: []) == nil)
         #expect(Baseline.usual(in: Array(nights.prefix(2))) == nil)
         #expect(Baseline.usual(in: nights) == 61)
 
-        let recent = Array(repeating: Baseline(tonight: 58), count: 14)
-        let old = Array(repeating: Baseline(tonight: 80), count: 30)
+        let recent = Array(repeating: finishedNight(baseline: 58), count: 14)
+        let old = Array(repeating: finishedNight(baseline: 80), count: 30)
         #expect(Baseline.usual(in: recent + old) == 58)
+    }
+
+    @Test("A test during the day doesn't change the usual baseline")
+    func shortNights() {
+        let nights = [60, 64, 61].map { finishedNight(baseline: $0) }
+        let naps = [95, 90, 92, 97].map { finishedNight(baseline: $0, after: 2) }
+        #expect(Baseline.usual(in: naps) == nil)
+        #expect(Baseline.usual(in: naps + nights) == 61)
+    }
+
+    private func finishedNight(baseline: Double, after hours: Double = 8) -> NightRecord {
+        var findings = SleepFindings()
+        findings.baseline = Baseline(tonight: baseline)
+        var night = NightRecord(plan: .sleep(start: start, latest: start + 10 * 3600, length: length), fileName: "test.csv")
+        night.sleepFindingsChanged(to: findings)
+        night.end(.rang, at: start + hours * 3600)
+        return night
     }
 
     // MARK: Midnight and clock changes
