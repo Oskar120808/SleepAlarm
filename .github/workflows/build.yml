@@ -87,10 +87,11 @@ jobs:
           grep -E "warning:" build/build.log | sort -u | head -50 || true
 
       # A simulator keeps its Mac busy for minutes after it starts, so the app is built before that.
-      # The tests give up when the app takes a minute to open, so they wait until apps open quickly.
+      # The tests give up when the app takes a minute to open, so they wait until apps open quickly, twice in a row.
       - name: Start the simulator
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
+          quick=0
           for _ in {1..40}; do
             start=$SECONDS
             result="failed after"
@@ -98,21 +99,27 @@ jobs:
             seconds=$(( SECONDS - start ))
             echo "$(date +%T) Opening Settings $result $seconds s. Load: $(sysctl -n vm.loadavg)"
             xcrun simctl terminate "$SIMULATOR" com.apple.Preferences || true
-            if [[ "$result" == "took" ]] && (( seconds <= 4 )); then break; fi
+            if [[ "$result" == "took" ]] && (( seconds <= 4 )); then quick=$(( quick + 1 )); else quick=0; fi
+            if (( quick == 2 )); then break; fi
             sleep 10
           done
 
       - name: Test the app
         run: |
-          if ! xcodebuild test-without-building \
-            -project SleepAlarm.xcodeproj \
-            -scheme SleepAlarm \
-            -destination "id=$SIMULATOR" \
-            ${{ matrix.only }} \
-            -collect-test-diagnostics never \
-            -resultBundlePath build/Tests.xcresult \
-            > build/test.log 2>&1
-          then
+          test_app() {
+            rm -rf build/Tests.xcresult
+            xcodebuild test-without-building \
+              -project SleepAlarm.xcodeproj \
+              -scheme SleepAlarm \
+              -destination "id=$SIMULATOR" \
+              ${{ matrix.only }} \
+              -collect-test-diagnostics never \
+              -resultBundlePath build/Tests.xcresult \
+              > build/test.log 2>&1
+          }
+          # Now and then the Mac is too busy to even open Xcode's test tool. That says nothing about the app,
+          # so only then there's a second try.
+          if ! test_app && { ! grep -q "failed to initialize for UI testing" build/test.log || ! test_app; }; then
             grep -E "error:|Test Case .*(passed|failed)|Test run with" build/test.log | sort -u | head -50 || true
             tail -30 build/test.log
             exit 1

@@ -168,8 +168,6 @@ private struct HeartRateChart: View {
     let found: Date?
     let google: Date?
 
-    @State private var touched: Date?
-
     private static let heartRateColor = Color(red: 0.200, green: 0.549, blue: 0.929)
     private static let foundColor = Color(red: 0.906, green: 0.400, blue: 0.141)
     private static let googleColor = Color(red: 0, green: 0.659, blue: 0.533)
@@ -196,7 +194,7 @@ private struct HeartRateChart: View {
         Chart {
             if let baseline {
                 RuleMark(y: .value("Asleep", baseline.asleepBelow))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.secondary)
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                     .annotation(position: .bottom, alignment: .trailing) {
                         Text("Asleep: \(bpm(baseline.asleepBelow)) or less")
@@ -223,19 +221,15 @@ private struct HeartRateChart: View {
                     .foregroundStyle(Self.googleColor)
                     .lineStyle(StrokeStyle(lineWidth: 2))
             }
-            if let point = touchedPoint {
-                RuleMark(x: .value("Time", point.time))
-                    .foregroundStyle(.secondary)
-                    .lineStyle(StrokeStyle(lineWidth: 1))
-                    .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Text("\(time(point.time)): \(bpm(point.bpm)) bpm")
-                            .font(.caption.bold())
-                    }
-            }
         }
         .chartXScale(domain: visibleTime)
+        .chartXAxis {
+            AxisMarks(values: roundTimes) { _ in
+                AxisGridLine()
+                AxisValueLabel(format: .dateTime.hour().minute())
+            }
+        }
         .chartYScale(domain: .automatic(includesZero: false))
-        .chartXSelection(value: $touched)
         .frame(height: 220)
     }
 
@@ -264,11 +258,13 @@ private struct HeartRateChart: View {
         return points.filter { range.contains($0.time) }
     }
 
-    private var touchedPoint: SleepDetector.Point? {
-        guard let touched else { return nil }
-        return visiblePoints.min {
-            abs($0.time.timeIntervalSince(touched)) < abs($1.time.timeIntervalSince(touched))
-        }
+    /// Where the labels go: half hours, or full hours if that would be too many.
+    private var roundTimes: [Date] {
+        let range = visibleTime
+        let hours = range.upperBound.timeIntervalSince(range.lowerBound) / 3600
+        let step = hours <= 2.5 ? 0.5 : hours <= 5 ? 1.0 : 2.0
+        let fullHour = Calendar.current.dateInterval(of: .hour, for: range.lowerBound)?.start ?? range.lowerBound
+        return stride(from: fullHour, through: range.upperBound, by: step * 3600).filter { range.contains($0) }
     }
 }
 
