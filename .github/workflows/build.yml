@@ -83,7 +83,9 @@ jobs:
           expect "Build" "$(read_plist CFBundleVersion)" "$GITHUB_RUN_NUMBER"
           expect "Oldest iOS" "$(read_plist MinimumOSVersion)" "26.0"
           expect "Processor" "$(lipo -archs "$app/SleepAlarm")" "arm64"
-          echo "Alarm question: $(read_plist NSAlarmKitUsageDescription)"
+          # Without this text iOS never asks for permission to set alarms.
+          alarm_question="$(read_plist NSAlarmKitUsageDescription)"
+          echo "Alarm question: $alarm_question"
 
       - name: Package the .ipa
         run: |

@@ -40,3 +40,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.sleepalarm.app
         TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  SleepAlarm:
+    build:
+      targets:
+        SleepAlarm: all
