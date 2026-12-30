@@ -47,7 +47,7 @@ jobs:
           - test: testBackupSound
             only: -only-testing:SleepAlarmUITests/SleepAlarmUITests/testBackupSound -only-testing:SleepCoreTests
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       IOS: "26.5"
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
@@ -86,47 +86,78 @@ jobs:
           fi
           grep -E "warning:" build/build.log | sort -u | head -50 || true
 
+      # These Macs sometimes stand still for up to a minute, most of all right after the simulator starts. The app then
+      # stands still too, and the test tool gives up after 30 seconds. This clock writes a line about every second,
+      # so a hole in it shows that it was the Mac and not the app.
+      - name: Start a clock
+        run: |
+          nohup bash -c 'while true; do date +%s; sleep 1; done' > build/clock.log 2>&1 &
+          cat > "$RUNNER_TEMP/longest_stop" <<'END'
+          #!/bin/bash
+          # Prints how many seconds the Mac stood still at most, since a moment given in seconds since 1970.
+          awk -v from="$1" -v now="$(date +%s)" '
+            last && $1 >= from && $1 - last > max { max = $1 - last }
+            { last = $1 }
+            END { if (now - last > max) max = now - last; print max + 0 }
+          ' "$GITHUB_WORKSPACE/build/clock.log"
+          END
+          chmod +x "$RUNNER_TEMP/longest_stop"
+
       # A simulator keeps its Mac busy for minutes after it starts, so the app is built before that.
-      # The test tool gives up when it can't open the app or read its screen within a minute. That happened with a load
-      # of about 800, so the tests wait until the load is lower and apps have opened quickly twice in a row.
       - name: Start the simulator
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b
-          quick=0
+          # Wait for a minute without a stop, but not forever.
           for _ in {1..40}; do
             start=$SECONDS
             result="failed after"
             if xcrun simctl launch "$SIMULATOR" com.apple.Preferences; then result="took"; fi
             seconds=$(( SECONDS - start ))
-            load="$(sysctl -n vm.loadavg | awk '{ print int($2) }')"
-            echo "$(date +%T) Opening Settings $result $seconds s. Load: $load"
             xcrun simctl terminate "$SIMULATOR" com.apple.Preferences || true
-            if [[ "$result" == "took" ]] && (( seconds <= 4 )); then quick=$(( quick + 1 )); else quick=0; fi
-            if (( quick >= 2 && load < 400 )); then break; fi
+            load="$(sysctl -n vm.loadavg | awk '{ print int($2) }')"
+            stop="$("$RUNNER_TEMP/longest_stop" $(( $(date +%s) - 60 )))"
+            echo "$(date +%T) Opening Settings $result $seconds s. Load: $load. Longest stop in the last minute: $stop s"
+            if [[ "$result" == "took" ]] && (( seconds <= 4 && load < 400 && stop <= 5 )); then break; fi
             sleep 10
           done
 
       - name: Test the app
         run: |
           test_app() {
-            rm -rf build/Tests.xcresult
             xcodebuild test-without-building \
               -project SleepAlarm.xcodeproj \
               -scheme SleepAlarm \
               -destination "id=$SIMULATOR" \
               ${{ matrix.only }} \
               -collect-test-diagnostics never \
-              -resultBundlePath build/Tests.xcresult \
-              > build/test.log 2>&1
+              -resultBundlePath "build/Tests-$1.xcresult" \
+              > "build/test-$1.log" 2>&1
           }
-          # Now and then the Mac is too busy to even open Xcode's test tool. That says nothing about the app,
-          # so only then there's a second try.
-          if ! test_app && { ! grep -q "failed to initialize for UI testing" build/test.log || ! test_app; }; then
-            grep -E "error:|Test Case .*(passed|failed)|Test run with" build/test.log | sort -u | head -50 || true
-            tail -30 build/test.log
+          # Keeps the screenshots and the made-up recordings of every try.
+          collect() {
+            mkdir -p "build/try-$1"
+            xcrun xcresulttool export attachments --path "build/Tests-$1.xcresult" --output-path "build/try-$1/screenshots" || true
+            find ~/Library/Developer/CoreSimulator/Devices -path "*/Documents/*" -name "*.csv" -exec cp {} "build/try-$1/" \; || true
+          }
+
+          passed=no
+          for try in 1 2 3; do
+            start="$(date +%s)"
+            if test_app "$try"; then passed=yes; fi
+            stop="$("$RUNNER_TEMP/longest_stop" "$start")"
+            echo "Try $try: passed: $passed. The Mac itself stood still for up to $stop s."
+            grep -E "error:|warning:|Test Case .*(passed|failed)|Test run with" "build/test-$try.log" | sort -u | head -50 || true
+            collect "$try"
+            if [[ "$passed" == yes ]]; then break; fi
+            # Try again only if the Mac stood still or couldn't even start the test tool. Everything else is about the app.
+            if (( stop < 10 )) && ! grep -q "failed to initialize for UI testing" "build/test-$try.log"; then break; fi
+            # Otherwise the next try would carry on with the night of this one.
+            xcrun simctl uninstall "$SIMULATOR" local.sleepalarm.app || true
+          done
+          if [[ "$passed" == no ]]; then
+            tail -30 "build/test-$try.log"
             exit 1
           fi
-          grep -E "warning:|Test Case .*passed|Test run with" build/test.log | sort -u | head -50 || true
 
       - name: Save what the simulator logged about alarms
         if: failure()
@@ -137,18 +168,12 @@ jobs:
             --predicate 'process == "SleepAlarm" OR process CONTAINS[c] "alarm" OR process CONTAINS[c] "timer" OR subsystem CONTAINS[c] "alarm"' \
             > build/simulator.log
 
-      - name: Collect the screenshots and the made-up recording
-        if: always()
-        run: |
-          xcrun xcresulttool export attachments --path build/Tests.xcresult --output-path build/screenshots
-          find ~/Library/Developer/CoreSimulator/Devices -path "*/Documents/*" -name "*.csv" -exec cp {} build/screenshots/ \;
-
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: iOS ${{ env.IOS }} ${{ matrix.test }}
           path: |
-            build/screenshots
+            build/try-*
             build/*.log
           if-no-files-found: ignore
 
